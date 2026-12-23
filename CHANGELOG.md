@@ -2,6 +2,54 @@
 
 This document tracks changes introduced in this fork of DuckDB.
 
+## v2.0.0-custom.3.1 — 2026-12-23
+
+### Changed
+
+- Stop collecting additional CSV errors after the first error detected
+  in a malformed row in the patched scanner.
+- Reduce redundant error serialization and disk writes.
+- Resolve extension downloads against upstream DuckDB v2.0.0.
+
+### Fixed
+
+- Duplicate reject entries caused by overlapping structural and
+  type conversion errors in the CSV benchmark.
+- HTTP 404 errors when installing extensions using the custom
+  engine commit hash.
+
+### Benchmark
+
+Tested with a 5.2 GB malformed CSV file.
+
+| Metric | Result |
+|---|---:|
+| Total data lines | 110,513,395 |
+| Valid records | 84,200,000 |
+| Rejected records | 26,313,395 |
+| Unique rejected offsets | 26,313,395 |
+| Duplicate reject entries | 0 |
+| CLI execution time | 78.737 seconds |
+| Reject JSONL size | 4.9 GiB |
+
+The set of rejected byte offsets matches the previous implementation.
+
+### Extension Compatibility
+
+Verified INSTALL and LOAD operations for:
+
+- avro
+- parquet
+- httpfs
+
+Additional upstream extensions require individual compatibility testing.
+
+### Python Distribution
+
+- CPython 3.12 stable ABI
+- Linux x86_64
+- manylinux_2_27 / manylinux_2_28
+
 ## v2.0.0-custom.1 — 2026-11-25
 
 ### Upstream Base

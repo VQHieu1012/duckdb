@@ -4,6 +4,28 @@ A custom DuckDB fork that addresses out-of-memory (OOM) failures when processing
 
 Based on DuckDB `v2.0.0`.
 
+## Latest Release — v2.0.0-custom.3.1
+
+- Bounded-memory CSV reject handling.
+- Streaming JSONL reject output.
+- First-error handling for malformed CSV rows.
+- Dynamic extension installation against DuckDB v2.0.0.
+- Prebuilt Python wheel for Linux x86_64.
+
+### Validation
+
+| Metric | Result |
+|---|---:|
+| Input CSV | 5.2 GB |
+| Valid records | 84,200,000 |
+| Rejected records | 26,313,395 |
+| Duplicate reject entries | 0 |
+
+Extension installation and loading have been tested with
+`avro`, `parquet` and `httpfs`.
+
+Other extensions may require additional ABI compatibility testing.
+
 ## Problem Statement
 
 When reading large CSV files with `ignore_errors = true` and `store_rejects = true`, DuckDB accumulates CSV error objects in memory before populating the reject table.
@@ -267,13 +289,13 @@ The wheel uses Python's Stable ABI (`abi3`) and has been runtime-tested on Debia
 ### Install with pip
 
 ```bash
-pip install "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.1/duckdb-2.0.0.dev2611250857-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+pip install "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.3.1/duckdb-2.0.0.dev2612231003-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 ```
 
 ### Install with uv
 
 ```bash
-uv add "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.1/duckdb-2.0.0.dev2611250857-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+uv add "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.3.1/duckdb-2.0.0.dev2612231003-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 ```
 
 ### Verify Installation
