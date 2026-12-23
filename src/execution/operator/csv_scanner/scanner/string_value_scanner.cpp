@@ -235,7 +235,16 @@ void FullLinePosition::SanitizeError(string &value) {
 	value = {char_array.begin(), char_array.end() - 1};
 }
 
+// Keep tokenizing rejected rows so quoted newlines and scanner boundaries remain correct.
+static bool FirstRejectOnly(StringValueResult &row) {
+	return !row.sniffing && !row.try_row && !row.figure_out_new_line &&
+	       row.state_machine.options.ignore_errors.GetValue() && !row.state_machine.options.rejects_path.empty();
+}
+
 void StringValueResult::AddValueToVector(const char *value_ptr, idx_t size, bool allocate) {
+	if (current_errors.HasError() && FirstRejectOnly(*this)) {
+		return;
+	}
 	if (HandleTooManyColumnsError(value_ptr, size)) {
 		return;
 	}
@@ -597,6 +606,10 @@ void StringValueResult::AddQuotedValue(StringValueResult &result, const idx_t bu
 
 void StringValueResult::AddPossiblyEscapedValue(StringValueResult &result, const idx_t buffer_pos,
                                                 const char *value_ptr, const idx_t length, const bool empty) {
+	if (result.current_errors.HasError() && FirstRejectOnly(result)) {
+		result.escaped = false;
+		return;
+	}
 	if (result.escaped) {
 		if (result.projecting_columns && result.cur_col_id < result.number_of_columns) {
 			if (!result.projected_columns[result.cur_col_id]) {
@@ -815,6 +828,9 @@ bool LineError::HandleErrors(StringValueResult &result) {
 			throw InvalidInputException("CSV Error not allowed when inserting row");
 		}
 		result.error_handler.Error(csv_error, result.try_row);
+		if (FirstRejectOnly(result)) {
+			break;
+		}
 	}
 	if (is_error_in_line && scan_id != StringValueScanner::LINE_FINDER_ID) {
 		if (result.sniffing) {
@@ -862,10 +878,12 @@ bool StringValueResult::AddRowInternal() {
 	idx_t current_line_size = current_line_start - current_line_position.end;
 	current_line_position.begin = current_line_position.end;
 	current_line_position.end = current_line_start;
-	if (current_line_size > state_machine.options.maximum_line_size.GetValue()) {
+	if (!(current_errors.HasError() && FirstRejectOnly(*this)) &&
+	    current_line_size > state_machine.options.maximum_line_size.GetValue()) {
 		current_errors.Insert(MAXIMUM_LINE_SIZE, 1, chunk_col_id, last_position, current_line_size);
 	}
-	if (!state_machine.options.null_padding && cur_col_id < number_of_columns) {
+	if (!state_machine.options.null_padding && cur_col_id < number_of_columns &&
+	    !(current_errors.HasError() && FirstRejectOnly(*this))) {
 		current_errors.Insert(TOO_FEW_COLUMNS, cur_col_id - 1, chunk_col_id, last_position);
 	}
 
@@ -1147,6 +1165,13 @@ void StringValueScanner::Flush(DataChunk &insert_chunk) {
 			} else {
 				string error_message;
 				idx_t line_error = 0;
+				// A prior field or an earlier vector cast has already rejected these rows.
+				if (!result.borked_rows.empty() && FirstRejectOnly(result)) {
+					auto &mask = FlatVector::ValidityMutable(parse_vector);
+					for (auto row_idx : result.borked_rows) {
+						mask.SetInvalid(row_idx);
+					}
+				}
 				if (VectorOperations::TryCast(buffer_manager->context, parse_vector, result_vector, parse_chunk.size(),
 				                              &error_message, false, true)) {
 					continue;
@@ -1525,8 +1550,8 @@ void StringValueScanner::ProcessOverBufferValue() {
 		}
 		j++;
 	}
-	bool skip_value = false;
-	if (result.projecting_columns) {
+	bool skip_value = result.current_errors.HasError() && FirstRejectOnly(result);
+	if (!skip_value && result.projecting_columns) {
 		if (!result.projected_columns[result.cur_col_id] && result.cur_col_id != result.number_of_columns) {
 			result.cur_col_id++;
 			skip_value = true;
