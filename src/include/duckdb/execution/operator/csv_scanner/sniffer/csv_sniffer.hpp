@@ -84,7 +84,7 @@ public:
 	//! 3. Type Refinement: Refines the types of the columns for the remaining chunks
 	//! 4. Header Detection: Figures out if  the CSV file has a header and produces the names of the columns
 	//! 5. Type Replacement: Replaces the types of the columns if the user specified them
-	SnifferResult SniffCSV(bool force_match = false);
+	SnifferResult SniffCSV(bool force_match = false, bool sniff_only = false);
 
 	//! I call it adaptive, since that's a sexier term.
 	//! In practice this function sniffs up to STANDARD_VECTOR_SIZE rows to verify if a header exists and determine the

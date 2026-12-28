@@ -1,3 +1,4 @@
+#include "duckdb/execution/operator/csv_scanner/csv_random_access_buffer_manager.hpp"
 #include "duckdb/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "duckdb/common/types/value.hpp"
 
@@ -171,8 +172,71 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema &file_schema) {
 	return min_sniff_res.ToSnifferResult();
 }
 
-SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
+// Before dialect detection only physical line endings are known. Walk oversized
+// prefixes once, releasing each block instead of reconstructing the rejected line.
+static idx_t SkipOversizedPrefix(CSVBufferManager &source, idx_t limit, idx_t &rows) {
+	idx_t start = 0;
+	bool after_cr = false;
+	for (idx_t i = 0; i < source.KnownBufferCount(); i++) {
+		auto block = source.GetBuffer(i);
+		auto data = block->Ptr();
+		idx_t base = i * source.GetBufferSize();
+		for (idx_t j = 0; j < block->actual_size; j++) {
+			if (after_cr && data[j] == '\n') {
+				start++;
+				after_cr = false;
+				continue;
+			}
+			after_cr = false;
+			if (data[j] != '\n' && data[j] != '\r') {
+				continue;
+			}
+			if (base + j + 1 - start <= limit) {
+				return start;
+			}
+			rows++;
+			start = base + j + 1;
+			after_cr = data[j] == '\r';
+		}
+		if (i > 0) {
+			source.ResetBuffer(i);
+		}
+		source.context.InterruptCheck();
+	}
+	if (start == source.file_handle->FileSize() || source.file_handle->FileSize() - start > limit) {
+		throw InvalidInputException("No lines within max_line_size (%llu bytes) to sniff", limit);
+	}
+	return start;
+}
+
+SnifferResult CSVSniffer::SniffCSV(const bool force_match, const bool sniff_only) {
 	buffer_manager->sniffing = true;
+	idx_t oversized_rows = 0;
+	auto &skip = options.dialect_options.skip_rows;
+	auto limit = options.maximum_line_size.GetValue();
+	const auto path = buffer_manager->GetFilePath();
+	const bool jsonl = StringUtil::CIEndsWith(path, ".jsonl");
+	// Keep strict CSV reads and explicit skip counts under the caller's control.
+	if ((sniff_only || jsonl || options.ignore_errors.GetValue()) && !skip.IsSetByUser() &&
+	    buffer_manager->HasKnownBufferRanges() && buffer_manager->file_handle->FileSize() > limit) {
+		auto start = SkipOversizedPrefix(*buffer_manager, limit, oversized_rows);
+		if (start) {
+			buffer_manager->sniffing = false;
+			// Use a separate view so the scan retains its original byte offsets.
+			auto &context = buffer_manager->context;
+			OpenFileInfo file(path);
+			auto handle = CSVFileHandle::OpenFile(context, file, options);
+			if (!handle->HasKnownBufferRanges() || handle->FileSize() != buffer_manager->file_handle->FileSize()) {
+				throw IOException("File changed while sniffing oversized lines in %s", path);
+			}
+			buffer_manager = make_shared_ptr<CSVRandomAccessBufferManager>(context, options, file, true,
+			                                                             std::move(handle), start);
+			if (jsonl && !options.dialect_options.header.IsSetByUser()) {
+				options.dialect_options.header.Set(false);
+			}
+			buffer_manager->sniffing = true;
+		}
+	}
 	// 1. Dialect Detection
 	DetectDialect();
 	if (buffer_manager->file_handle->compression_type != FileCompressionType::UNCOMPRESSED &&
@@ -202,6 +266,9 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 	D_ASSERT(best_sql_types_candidates_per_column_idx.size() == names.size());
 	// We are done, Set the CSV Options in the reference. Construct and return the result.
 	SetResultOptions();
+	if (oversized_rows) {
+		skip.Set(skip.GetValue() + oversized_rows, false);
+	}
 	options.auto_detect = true;
 	// Check if everything matches
 	auto &error = options.sniffer_user_mismatch_error;

@@ -1,0 +1,34 @@
+# name: test/sql/copy/csv/auto/sniff_oversized_prefix.test
+# description: Sniff past oversized physical lines spanning several buffers
+# group: [auto]
+
+statement ok
+COPY (SELECT unnest([repeat('x', 255), repeat('y', 200), 'id;val', '1;2', '3;4']) AS line)
+TO '{TEST_DIR}/prefix.csv' (HEADER false, NEW_LINE '\r\n');
+
+query III
+SELECT SkipRows, HasHeader, len(Columns)
+FROM sniff_csv('{TEST_DIR}/prefix.csv', max_line_size=32, buffer_size=128);
+----
+2	true	2
+
+query II
+SELECT * FROM read_csv('{TEST_DIR}/prefix.csv', max_line_size=32, buffer_size=128, ignore_errors=true);
+----
+1	2
+3	4
+
+statement ok
+COPY (SELECT unnest(['{"x":"' || repeat('a', 500) || '"}', '{"x":"b"}', '{"x":"c"}']) AS line)
+TO '{TEST_DIR}/prefix.jsonl' (FORMAT CSV, HEADER false, QUOTE '');
+
+query T
+SELECT column0 FROM read_csv('{TEST_DIR}/prefix.jsonl', max_line_size=32, buffer_size=128);
+----
+{"x":"b"}
+{"x":"c"}
+
+statement error
+SELECT * FROM sniff_csv('{TEST_DIR}/prefix.jsonl', max_line_size=4, buffer_size=128);
+----
+No lines within max_line_size

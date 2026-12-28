@@ -146,7 +146,7 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	auto buffer_manager = CSVBufferManager::Open(context, sniffer_options, sniffer_options.file_path, false);
 	MultiFileOptions file_options;
 	CSVSniffer sniffer(sniffer_options, file_options, buffer_manager, CSVStateMachineCache::Get(context));
-	auto sniffer_result = sniffer.SniffCSV(data.force_match);
+	auto sniffer_result = sniffer.SniffCSV(data.force_match, true);
 	if (sniffer.EmptyOrOnlyHeader()) {
 		for (idx_t i = 0; i < sniffer_result.return_types.size(); i++) {
 			if (!sniffer_options.sql_types_per_column.empty()) {

@@ -136,6 +136,17 @@ The reject file contains JSONL entries such as:
 {"line_byte_position":69,"byte_position":74,"error_type":"MISSING COLUMNS","value":"5,Eva","error_message":"Expected Number of Columns: 3 Found: 2"}
 ```
 
+### Sniffing files with oversized leading lines
+
+`sniff_csv` skips consecutive physical lines exceeding `max_line_size` at the start of a seekable, uncompressed UTF-8 file. It reports the count in `SkipRows`. Explicit `skip` takes precedence. If no usable line remains, sniffing returns an error.
+
+```sql
+SELECT SkipRows, HasHeader, Columns FROM sniff_csv('input.jsonl');
+SELECT count(*) FROM read_csv('input.jsonl', delim = '\t', quote = '', header = false);
+```
+
+For `read_csv`, this behavior applies to `.jsonl` files and to CSV reads with `ignore_errors=true`. After skipping a prefix in a JSONL file, the reader assumes no header unless specified. Use an absent delimiter and disable quoting to keep each JSON object in one text column. Skipped lines are excluded before reject logging. The prefix check uses physical line breaks, so use explicit settings for CSV files with multiline quoted fields.
+
 ## Benchmark
 
 The implementation was tested on a 5.2 GiB CSV file containing more than 110 million physical data lines.

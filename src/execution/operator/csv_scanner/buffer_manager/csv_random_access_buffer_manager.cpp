@@ -5,15 +5,24 @@ namespace duckdb {
 
 CSVRandomAccessBufferManager::CSVRandomAccessBufferManager(ClientContext &context_p, const CSVReaderOptions &options,
                                                            const OpenFileInfo &file_p, bool per_file_single_threaded_p,
-                                                           unique_ptr<CSVFileHandle> file_handle_p)
-    : CSVBufferManager(context_p, options, file_p, per_file_single_threaded_p, std::move(file_handle_p)) {
+                                                           unique_ptr<CSVFileHandle> file_handle_p,
+                                                           idx_t start_offset_p)
+    : CSVBufferManager(context_p, options, file_p, per_file_single_threaded_p, std::move(file_handle_p)),
+      start_offset(start_offset_p) {
 	Initialize();
 }
 
+shared_ptr<CSVBuffer> CSVRandomAccessBufferManager::MakeBuffer(idx_t pos) {
+	auto start = start_offset + pos * buffer_size;
+	auto size = MinValue<idx_t>(buffer_size, file_handle->FileSize() - start);
+	return make_shared_ptr<CSVBuffer>(context, buffer_size, size, start, pos, pos + 1 == cached_buffers.size());
+}
+
 void CSVRandomAccessBufferManager::Initialize() {
-	const idx_t buffer_count = KnownBufferCount();
+	const auto size = file_handle->FileSize() - start_offset;
+	const idx_t buffer_count = size ? 1 + (size - 1) / buffer_size : 1;
 	cached_buffers.resize(buffer_count);
-	cached_buffers[0] = make_shared_ptr<CSVBuffer>(context, buffer_size, KnownBufferSize(0), 0, 0, buffer_count == 1);
+	cached_buffers[0] = MakeBuffer(0);
 	cached_buffers[0]->LoadRandomAccess(*file_handle);
 }
 
@@ -25,8 +34,7 @@ shared_ptr<CSVBufferHandle> CSVRandomAccessBufferManager::GetBuffer(const idx_t 
 			return nullptr;
 		}
 		if (!cached_buffers[pos]) {
-			cached_buffers[pos] = make_shared_ptr<CSVBuffer>(context, buffer_size, KnownBufferSize(pos),
-			                                                 pos * buffer_size, pos, pos + 1 == cached_buffers.size());
+			cached_buffers[pos] = MakeBuffer(pos);
 		}
 		buffer = cached_buffers[pos];
 	}

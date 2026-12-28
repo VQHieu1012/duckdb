@@ -17,7 +17,8 @@ namespace duckdb {
 class CSVRandomAccessBufferManager : public CSVBufferManager {
 public:
 	CSVRandomAccessBufferManager(ClientContext &context, const CSVReaderOptions &options, const OpenFileInfo &file,
-	                             bool per_file_single_threaded, unique_ptr<CSVFileHandle> file_handle);
+	                             bool per_file_single_threaded, unique_ptr<CSVFileHandle> file_handle,
+	                             idx_t start_offset = 0);
 
 	shared_ptr<CSVBufferHandle> GetBuffer(const idx_t buffer_idx) override;
 	CSVBufferResidency GetBufferResidency(const idx_t buffer_idx, shared_ptr<CSVBufferHandle> &handle) override;
@@ -26,6 +27,9 @@ public:
 	void ResetBufferManager() override;
 
 private:
+	//! Sniffing can start at a physical line boundary inside a file.
+	const idx_t start_offset;
+	shared_ptr<CSVBuffer> MakeBuffer(idx_t pos);
 	//! Sizes the buffer table and eagerly materializes the first buffer (sniffing and newline detection
 	//! always read it)
 	void Initialize();
