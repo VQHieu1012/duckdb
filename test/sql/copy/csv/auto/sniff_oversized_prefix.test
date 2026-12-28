@@ -28,7 +28,85 @@ SELECT column0 FROM read_csv('{TEST_DIR}/prefix.jsonl', max_line_size=32, buffer
 {"x":"b"}
 {"x":"c"}
 
-statement error
-SELECT * FROM sniff_csv('{TEST_DIR}/prefix.jsonl', max_line_size=4, buffer_size=128);
+query III
+SELECT line, line_byte_position, length(csv_line) FROM reject_errors;
 ----
-No lines within max_line_size
+1	1	508
+
+statement ok
+DROP TABLE reject_errors;
+
+statement ok
+DROP TABLE reject_scans;
+
+query I
+SELECT count(*) FROM read_csv('{TEST_DIR}/prefix.jsonl', max_line_size=4, buffer_size=128, store_rejects=true);
+----
+0
+
+query III
+SELECT line, line_byte_position, length(csv_line) FROM reject_errors ORDER BY line;
+----
+1	1	508
+2	510	9
+3	520	9
+
+statement ok
+DROP TABLE reject_errors;
+
+statement ok
+DROP TABLE reject_scans;
+
+statement ok
+COPY (SELECT unnest(['{"x":"a"}', repeat('z', 300), repeat('y', 400), '{"x":"b"}']) AS line)
+TO '{TEST_DIR}/middle.jsonl' (FORMAT CSV, HEADER false, QUOTE '');
+
+query T
+SELECT column0 FROM read_csv('{TEST_DIR}/middle.jsonl', max_line_size=32, buffer_size=128,
+                             store_rejects=true, rejects_line_size_limit=3);
+----
+{"x":"a"}
+{"x":"b"}
+
+query IIT
+SELECT line, line_byte_position, csv_line FROM reject_errors ORDER BY line;
+----
+2	11	zzz
+3	312	yyy
+
+statement ok
+DROP TABLE reject_errors;
+
+statement ok
+DROP TABLE reject_scans;
+
+statement ok
+COPY (SELECT repeat('x', 512) AS line)
+TO '{TEST_DIR}/only.jsonl' (FORMAT CSV, HEADER false);
+
+query I
+SELECT count(*) FROM read_csv('{TEST_DIR}/only.jsonl', max_line_size=32, buffer_size=128, store_rejects=true);
+----
+0
+
+query IIIT
+SELECT line, line_byte_position, length(csv_line), error_type FROM reject_errors;
+----
+1	1	512	LINE SIZE OVER MAXIMUM
+
+statement ok
+COPY (SELECT unnest(['{"a":1}', repeat('q', 300), '{"a":2}']) AS line)
+TO '{TEST_DIR}/persist.jsonl' (FORMAT CSV, HEADER false, QUOTE '');
+
+query I
+SELECT count(*) FROM read_csv('{TEST_DIR}/persist.jsonl', max_line_size=32, buffer_size=128,
+                              store_rejects=true, rejects_path='{TEST_DIR}/oversized.log', rejects_line_size_limit=4);
+----
+2
+
+query III
+SELECT count(*), count(*) FILTER (WHERE contains(column0, '"line_byte_position":9,')),
+       count(*) FILTER (WHERE contains(column0, '"value":"qqqq"'))
+FROM read_csv('{TEST_DIR}/oversized.log', auto_detect=false, columns={'column0':'VARCHAR'}, delim='\t', quote='');
+----
+1	1	1

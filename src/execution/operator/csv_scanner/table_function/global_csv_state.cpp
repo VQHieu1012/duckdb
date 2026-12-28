@@ -111,6 +111,7 @@ bool CSVGlobalState::Next(shared_ptr<CSVFileScan> &current_file_ptr, CSVLocalSta
 	if (!initialized) {
 		// initialize the boundary for this file
 		current_file.error_handler->InitializeRejectWriter(context, csv_data.options);
+		current_file.buffer_manager->file_handle->ReportOversizedLines(*current_file.error_handler, current_file.options);
 		current_boundary = current_file.start_iterator;
 		current_boundary.SetCurrentBoundaryToPosition(single_threaded, current_file.options);
 		current_buffer_in_use =

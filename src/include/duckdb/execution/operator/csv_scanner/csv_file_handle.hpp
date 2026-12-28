@@ -19,6 +19,7 @@
 namespace duckdb {
 class Allocator;
 class FileSystem;
+class CSVErrorHandler;
 struct CSVReaderOptions;
 
 class CSVFileHandle {
@@ -36,6 +37,10 @@ public:
 	void Reset();
 
 	idx_t FileSize() const;
+	void ReportOversizedLines(CSVErrorHandler &handler, const CSVReaderOptions &options);
+	bool HasOversizedLines() const {
+		return !oversized.empty();
+	}
 
 	//! Whether buffer byte ranges follow deterministically from the file size
 	//! (i.e., seekable+uncompressed+utf-8+not a pipe)
@@ -65,6 +70,15 @@ public:
 	}
 
 private:
+	struct OversizedLine {
+		idx_t start;
+		idx_t length;
+		idx_t line;
+		idx_t logical_start;
+	};
+	vector<OversizedLine> oversized;
+	void IndexOversizedLines(ClientContext &context, idx_t limit);
+
 	QueryContext context;
 	unique_ptr<FileHandle> file_handle;
 	CSVEncoder encoder;

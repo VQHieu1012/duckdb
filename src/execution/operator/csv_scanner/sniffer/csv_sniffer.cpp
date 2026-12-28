@@ -216,6 +216,16 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match, const bool sniff_only
 	auto limit = options.maximum_line_size.GetValue();
 	const auto path = buffer_manager->GetFilePath();
 	const bool jsonl = StringUtil::CIEndsWith(path, ".jsonl");
+	if (buffer_manager->file_handle->HasOversizedLines()) {
+		if (!options.dialect_options.header.IsSetByUser()) {
+			options.dialect_options.header.Set(false);
+		}
+		if (!sniff_only && !options.multi_file_reader && !options.ignore_errors.IsSetByUser() &&
+		    !options.store_rejects.IsSetByUser() && !file_options.union_by_name) {
+			options.store_rejects.Set(true, false);
+			options.ignore_errors.Set(true, false);
+		}
+	}
 	// Keep strict CSV reads and explicit skip counts under the caller's control.
 	if ((sniff_only || jsonl || options.ignore_errors.GetValue()) && !skip.IsSetByUser() &&
 	    buffer_manager->HasKnownBufferRanges() && buffer_manager->file_handle->FileSize() > limit) {

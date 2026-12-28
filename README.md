@@ -136,16 +136,22 @@ The reject file contains JSONL entries such as:
 {"line_byte_position":69,"byte_position":74,"error_type":"MISSING COLUMNS","value":"5,Eva","error_message":"Expected Number of Columns: 3 Found: 2"}
 ```
 
-### Sniffing files with oversized leading lines
+### Recording oversized JSONL records
 
-`sniff_csv` skips consecutive physical lines exceeding `max_line_size` at the start of a seekable, uncompressed UTF-8 file. It reports the count in `SkipRows`. Explicit `skip` takes precedence. If no usable line remains, sniffing returns an error.
+For seekable, uncompressed UTF-8 `.jsonl` files, use the CSV reader with a delimiter absent from the input and disable quoting. Each physical line is one record. Leave `skip` unset.
 
 ```sql
-SELECT SkipRows, HasHeader, Columns FROM sniff_csv('input.jsonl');
-SELECT count(*) FROM read_csv('input.jsonl', delim = '\t', quote = '', header = false);
+SELECT count(*) FROM read_csv('input.jsonl', delim = '\t', quote = '', header = false,
+    store_rejects = true, rejects_line_size_limit = 10000);
+SELECT line, line_byte_position, error_type, csv_line, error_message
+FROM reject_errors ORDER BY line;
 ```
 
-For `read_csv`, this behavior applies to `.jsonl` files and to CSV reads with `ignore_errors=true`. After skipping a prefix in a JSONL file, the reader assumes no header unless specified. Use an absent delimiter and disable quoting to keep each JSON object in one text column. Skipped lines are excluded before reject logging. The prefix check uses physical line breaks, so use explicit settings for CSV files with multiline quoted fields.
+The reader makes a preliminary pass in 1 MiB blocks and indexes the positions of lines exceeding `max_line_size`. It excludes them from sniffing and scanning, including when every line is oversized. Each oversized record gets a reject with its original byte position and actual size including the line ending. The default preview is limited to 10,000 bytes. Setting `rejects_line_size_limit=0` requests the entire record and can consume substantial memory.
+
+For persistent output, add `rejects_path='errors.jsonl'` to the read options. The file writer streams rejects and avoids the existing 1,000-error in-memory table cap. Oversized records are reported before other parse errors. A standalone `sniff_csv` only detects the schema, so run `read_csv` to write rejects.
+
+For ordinary CSV files, prefix skipping during sniffing still uses physical line breaks. Use explicit settings for quoted multiline fields.
 
 ## Benchmark
 
