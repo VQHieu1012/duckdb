@@ -4,8 +4,9 @@ A custom DuckDB fork that addresses out-of-memory (OOM) failures when processing
 
 Based on DuckDB `v2.0.0`.
 
-## Latest Release — v2.0.0-custom.3.1
+## Latest Release — v2.0.0-custom.3.2
 
+- Continue reading JSONL files after oversized records and save their original byte positions in reject logs.
 - Bounded-memory CSV reject handling.
 - Streaming JSONL reject output.
 - First-error handling for malformed CSV rows.
@@ -306,13 +307,13 @@ The wheel uses Python's Stable ABI (`abi3`) and has been runtime-tested on Debia
 ### Install with pip
 
 ```bash
-pip install "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.3.1/duckdb-2.0.0.dev2612231003-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+pip install "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.3.2/duckdb-2.0.0.dev2612280940-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 ```
 
 ### Install with uv
 
 ```bash
-uv add "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.3.1/duckdb-2.0.0.dev2612231003-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+uv add "https://github.com/VQHieu1012/duckdb/releases/download/v2.0.0-custom.3.2/duckdb-2.0.0.dev2612280940-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 ```
 
 ### Verify Installation
@@ -327,8 +328,8 @@ print(duckdb.sql("PRAGMA version").fetchall())
 Expected output:
 
 ```text
-2.0.0.dev2611250857
-[('v2.0.0-dev88618', '9d56720cc0', 'Development Version')]
+2.0.0.dev2612280940
+[('v2.0.0-dev88626', 'c0fe3e0948', 'Development Version')]
 ```
 
 The custom package retains the original `duckdb` package name and Python import API. However, it includes upstream DuckDB 2.0 Python API changes and additional CSV reader options.
