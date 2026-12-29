@@ -1,0 +1,6 @@
+# Offline lookup must use the upstream version directory, not a custom source hash.
+statement error
+SET autoinstall_known_extensions=false;
+LOAD custom_regression_missing_local;
+----
+/extensions/v2.0.0/

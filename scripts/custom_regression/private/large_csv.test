@@ -1,0 +1,21 @@
+# Original big_data.csv with oversized rows immediately after header and in the middle.
+statement ok
+SET threads=4;
+
+statement ok
+SET memory_limit='1GB';
+
+query II
+SELECT count(*),count(payload) + count(*) FILTER (WHERE payload IS NULL) FROM read_csv('{DATA}/big_data.csv', auto_detect=true,
+ ignore_errors=true, null_padding=false, parallel=true, strict_mode=true,
+ normalize_names=false, store_rejects=true, rejects_limit=0,
+ auto_type_candidates=['BOOLEAN','BIGINT','DOUBLE','VARCHAR'],
+ delim=',', quote='"', escape='"', header=true);
+----
+35520182	35520182
+
+query IT
+SELECT line,error_type FROM reject_errors ORDER BY line;
+----
+2	LINE SIZE OVER MAXIMUM
+17821144	LINE SIZE OVER MAXIMUM

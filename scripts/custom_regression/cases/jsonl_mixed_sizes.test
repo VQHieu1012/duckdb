@@ -1,0 +1,19 @@
+# Oversized records before, between and after valid rows. A short preview must not alter offsets.
+statement ok
+COPY (SELECT i AS id, CASE WHEN i%2=1 THEN repeat('x',17000000) ELSE 'valid' END AS payload
+ FROM range(1,6) t(i)) TO 'huge.jsonl' (FORMAT JSON);
+
+query I
+SELECT id FROM read_json_auto('huge.jsonl', ignore_errors=true,store_rejects=true,
+ rejects_path='errors.jsonl', rejects_buffer_size=8388608, rejects_limit=0,
+ rejects_line_size_limit=12) ORDER BY id;
+----
+2
+4
+
+query ITI
+SELECT line_byte_position,error_type,length(value) FROM read_json_auto('errors.jsonl') ORDER BY 1;
+----
+1	MAXIMUM_OBJECT_SIZE	12
+17000050	MAXIMUM_OBJECT_SIZE	12
+34000099	MAXIMUM_OBJECT_SIZE	12

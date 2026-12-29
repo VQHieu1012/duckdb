@@ -1,0 +1,28 @@
+name: Custom regression
+on:
+  pull_request:
+    branches: [stable]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve previous cases and require new coverage
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/stable' }}
+        run: python3 scripts/custom_regression/guard.py "$BASE"
+      - name: Build CLI with JSON
+        run: |
+          cmake -S . -B build/custom -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_UNITTESTS=OFF -DBUILD_EXTENSIONS=json -DLINK_CORE_EXTENSIONS=ON
+          cmake --build build/custom --target shell --parallel 2
+      - name: Run all portable custom cases
+        run: python3 scripts/custom_regression/run.py --portable --cli build/custom/duckdb

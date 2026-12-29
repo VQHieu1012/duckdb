@@ -1,0 +1,5 @@
+test/sql/copy/csv/auto/oversized_after_header.test
+test/sql/copy/csv/auto/sniff_oversized_prefix.test
+test/sql/copy/csv/rejects/strict_recovery.test
+test/sql/json/table/jsonl_streaming_rejects.test
+test/sql/json/table/oversized_jsonl.test

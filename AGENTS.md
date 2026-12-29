@@ -434,6 +434,12 @@ private:
 - Use `D_ASSERT` for programmer errors (never triggered by user input)
 - Assert liberally with clear comments
 
+### Custom fork regression gate
+- For every new customization or reported bug, first add a reproducer in a new file under `scripts/custom_regression/cases/`. Retain all earlier cases and their expectations. Record the baseline failure.
+- Run `python3 scripts/custom_regression/run.py --portable --cli build/release/duckdb --base origin/stable` against the rebuilt CLI. Use the pre-change commit when stable already contains the change.
+- Before merging to stable or publishing a custom artifact, run the full suite with both the candidate CLI and installed wheel on WSL as described in `scripts/custom_regression/README.md`. All old and new checks must pass. Missing artifacts, missing private fixtures and skipped checks are blockers. Keep private inputs and result directories out of Git.
+- Report the versions, mode, results and any remaining upstream failures separately. Do not treat a portable-only pass as full validation.
+
 ### Testing Requirements
 - Prefer sqllogictest framework (`.test` files) over C++ tests
 - Test with different types (numerics, strings, nested types)

@@ -1,0 +1,38 @@
+# A missing suffix generates one diagnostic even when three fields are missing.
+statement ok
+COPY (SELECT encode('id,a,b,c'||chr(10)||'1'||chr(10)||'2,2,2,2')) TO 'missing.csv' (FORMAT BLOB);
+
+query I
+SELECT id FROM read_csv('missing.csv', columns={id:'INT',a:'INT',b:'INT',c:'INT'},
+ auto_detect=false, header=true, store_rejects=true, ignore_errors=true);
+----
+2
+
+query TI
+SELECT error_type,count(*) FROM reject_errors GROUP BY 1;
+----
+MISSING COLUMNS	1
+
+statement ok
+COPY (SELECT i AS id, 'bad' AS n FROM range(10000) t(i)) TO 'many.csv' (HEADER);
+
+statement ok
+CREATE TEMP TABLE accepted AS SELECT * FROM read_csv('many.csv', columns={id:'INT',n:'INT'},
+ auto_detect=false, header=true, store_rejects=true, rejects_limit=0,
+ rejects_buffer_size=128, rejects_path='all.jsonl');
+
+query I
+SELECT count(*) FROM accepted;
+----
+0
+
+query III
+SELECT count(*),count(DISTINCT line_byte_position),count(*) FILTER (WHERE error_type='CAST')
+FROM read_json_auto('all.jsonl');
+----
+10000	10000	10000
+
+statement error
+SELECT * FROM read_csv('many.csv', rejects_path='bad.jsonl', store_rejects=false);
+----
+store_rejects
