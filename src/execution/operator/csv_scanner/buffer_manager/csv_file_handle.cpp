@@ -31,8 +31,8 @@ CSVFileHandle::CSVFileHandle(ClientContext &context_p, unique_ptr<FileHandle> fi
 	    (options.ignore_errors.GetValue() || options.store_rejects.GetValue() ||
 	     (options.auto_detect && !options.multi_file_reader && !options.ignore_errors.IsSetByUser() &&
 	      !options.store_rejects.IsSetByUser()))) {
-		IndexOversizedLines(context_p, options.maximum_line_size.GetValue(), csv ? state.delimiter.GetValue()[0] : 0,
-		                    csv ? state.quote.GetValue() : 0);
+		file_size = index.Build(*file_handle, context_p, file_size, options.maximum_line_size.GetValue(),
+		                        csv ? state.delimiter.GetValue()[0] : 0, csv ? state.quote.GetValue() : 0);
 	}
 }
 
@@ -125,68 +125,11 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 	return UnsafeNumericCast<idx_t>(bytes_read);
 }
 
-// Index only rejected ranges so parallel
-// readers can address a contiguous view without buffering or copying whole rows.
-void CSVFileHandle::IndexOversizedLines(ClientContext &client, idx_t limit, char delimiter, char quote) {
-	vector<char> block(MinValue<idx_t>(file_size, 1024 * 1024));
-	idx_t start = 0, line = 0, removed = 0;
-	auto finish = [&](idx_t end) {
-		auto length = end - start;
-		if (length > limit && (!delimiter || start != 0)) {
-			oversized.push_back({start, length, line, start - removed});
-			removed += length;
-		}
-		start = end;
-		line++;
-	};
-	bool cr = false, quoted = false, field_start = true, pending_quote = false;
-	for (idx_t base = 0; base < file_size;) {
-		client.InterruptCheck();
-		auto count = MinValue<idx_t>(block.size(), file_size - base);
-		file_handle->Read(context, block.data(), count, base);
-		for (idx_t i = 0; i < count; i++) {
-			if (cr && block[i] != '\n') {
-				finish(base + i);
-			}
-			const auto ch = block[i];
-			cr = false;
-			if (quote) {
-				if (pending_quote) {
-					pending_quote = false;
-					if (ch == quote) {
-						continue; // doubled quote inside a quoted field
-					}
-					quoted = false;
-				}
-				if (quoted) {
-					pending_quote = ch == quote;
-					continue;
-				}
-				if (field_start && ch == quote) {
-					quoted = true;
-					field_start = false;
-					continue;
-				}
-				field_start = ch == delimiter || ch == '\r' || ch == '\n';
-			}
-			cr = block[i] == '\r';
-			if (block[i] == '\n') {
-				finish(base + i + 1);
-			}
-		}
-		base += count;
-	}
-	if (start < file_size) {
-		finish(file_size);
-	}
-	file_size -= removed;
-}
-
 void CSVFileHandle::ReportOversizedLines(CSVErrorHandler &handler, const CSVReaderOptions &options) {
 	if (!options.store_rejects.GetValue()) {
 		return;
 	}
-	for (auto &row : oversized) {
+	for (auto &row : index.oversized) {
 		auto count = row.length;
 		if (options.rejects_line_size_limit && count > options.rejects_line_size_limit) {
 			// Read one extra byte to trigger the normal UTF-8 safe truncation.
@@ -209,27 +152,7 @@ void CSVFileHandle::ReportOversizedLines(CSVErrorHandler &handler, const CSVRead
 void CSVFileHandle::ReadAt(void *buffer, idx_t nr_bytes, idx_t position) {
 	D_ASSERT(HasKnownBufferRanges());
 	D_ASSERT(position + nr_bytes <= file_size);
-	if (oversized.empty()) {
-		file_handle->Read(context, buffer, nr_bytes, position);
-		return;
-	}
-	auto next = std::upper_bound(oversized.begin(), oversized.end(), position,
-	                             [](idx_t pos, const OversizedLine &row) { return pos < row.logical_start; });
-	while (nr_bytes) {
-		idx_t physical = position;
-		if (next != oversized.begin()) {
-			auto &prev = *(next - 1);
-			physical += prev.start + prev.length - prev.logical_start;
-		}
-		auto count = next == oversized.end() ? nr_bytes : MinValue(nr_bytes, next->logical_start - position);
-		file_handle->Read(context, buffer, count, physical);
-		position += count;
-		buffer = static_cast<char *>(buffer) + count;
-		nr_bytes -= count;
-		while (next != oversized.end() && next->logical_start == position) {
-			++next;
-		}
-	}
+	index.Read(*file_handle, context, buffer, nr_bytes, position);
 }
 
 string CSVFileHandle::ReadLine() {

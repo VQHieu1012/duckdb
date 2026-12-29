@@ -117,7 +117,11 @@ void JSONFileHandle::ReadAtPosition(char *pointer, idx_t size, idx_t position,
 	}
 	if (size != 0) {
 		auto &handle = override_handle ? *override_handle.get() : *file_handle.get();
-		handle.Read(context, pointer, size, position);
+		if (index) {
+			index->Read(handle, context, pointer, size, position);
+		} else {
+			handle.Read(context, pointer, size, position);
+		}
 	}
 
 	const auto incremented_actual_reads = ++actual_reads;
@@ -158,6 +162,11 @@ bool JSONFileHandle::Read(char *pointer, idx_t &read_size, idx_t requested_size)
 }
 
 idx_t JSONFileHandle::ReadInternal(char *pointer, const idx_t requested_size) {
+	if (index) {
+		auto count = MinValue(requested_size, Remaining());
+		index->Read(*file_handle, context, pointer, count, read_position);
+		return count;
+	}
 	// Deal with reading from pipes
 	idx_t total_read_size = 0;
 	while (total_read_size < requested_size) {
@@ -209,8 +218,33 @@ void JSONReader::OpenJSONFile() {
 		flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
 		auto regular_file_handle = fs.OpenFile(file, flags);
 		file_handle = make_uniq<JSONFileHandle>(context, std::move(regular_file_handle), BufferAllocator::Get(context));
+		auto &raw = file_handle->GetHandle();
+		const bool lines = options.format == JSONFormat::NEWLINE_DELIMITED ||
+		                   (options.format == JSONFormat::AUTO_DETECT &&
+		                    (StringUtil::CIEndsWith(file.path, ".jsonl") || StringUtil::CIEndsWith(file.path, ".ndjson")));
+		if (lines && raw.CanSeek() && !raw.IsPipe() && raw.GetFileCompressionType() == FileCompressionType::UNCOMPRESSED &&
+		    raw.GetFileSize() > options.maximum_object_size) {
+			if (!indexed_size.IsValid()) {
+				original_size = raw.GetFileSize();
+				indexed_size = line_index.Build(raw, context, original_size, options.maximum_object_size, 0, 0);
+			} else if (original_size != raw.GetFileSize()) {
+				throw IOException("JSON file changed during scan: %s", file.path);
+			}
+			if (!line_index.oversized.empty()) {
+				file_handle->ApplyIndex(line_index, indexed_size.GetIndex());
+			}
+		}
 	}
 	Reset();
+}
+
+void JSONReader::ReportOversizedLines() {
+	if (!IsOpen()) {
+		OpenJSONFile();
+	}
+	if (!line_index.oversized.empty()) {
+		line_index.ReportJSON(context, file_handle->GetHandle(), file.path, options.maximum_object_size);
+	}
 }
 
 void JSONReader::CloseHandle() {

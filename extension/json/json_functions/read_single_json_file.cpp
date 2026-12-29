@@ -147,6 +147,7 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(ClientC
                                                                          TableFunctionInitInput &input) {
 	auto &json_data = input.bind_data->Cast<ReadSingleJSONFileData>();
 	auto result = make_uniq<ReadSingleJSONFileGlobalState>(context, json_data);
+	result->reader->ReportOversizedLines();
 	auto &gstate = result->state;
 
 	// perform projection pushdown - the JSON reader extracts columns by name, so we only need the projected names

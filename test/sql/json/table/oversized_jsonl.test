@@ -1,0 +1,45 @@
+# name: test/sql/json/table/oversized_jsonl.test
+# description: JSONL schema detection and scans skip oversized records and report them once
+# group: [table]
+
+require json
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i IN (1,3,5) THEN repeat('x', 17000000) ELSE 'valid' END AS payload
+FROM range(1,6) r(i)) TO '{TEST_DIR}/large.jsonl' (FORMAT JSON);
+
+query IT
+SELECT * FROM read_json_auto('{TEST_DIR}/large.jsonl') LIMIT 1;
+----
+2	valid
+
+query III
+SELECT line, line_byte_position, length(csv_line) FROM reject_errors ORDER BY line;
+----
+1	1	10000
+3	17000050	10000
+5	34000099	10000
+
+query I
+SELECT id FROM read_ndjson('{TEST_DIR}/large.jsonl') ORDER BY id;
+----
+2
+4
+
+query I
+SELECT count(*) FROM reject_errors;
+----
+6
+
+statement ok
+COPY (SELECT repeat('z',17000000) AS data) TO '{TEST_DIR}/only.jsonl' (FORMAT JSON);
+
+query I
+SELECT count(*) FROM read_json_auto('{TEST_DIR}/only.jsonl');
+----
+0
+
+query I
+SELECT count(*) FROM reject_errors;
+----
+7

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "duckdb/common/oversized_line_index.hpp"
+
 #include "duckdb/common/atomic.hpp"
 #include "duckdb/common/enum_util.hpp"
 #include "duckdb/common/enums/file_compression_type.hpp"
@@ -85,7 +87,16 @@ private:
 
 	//! File properties
 	const bool can_seek;
-	const idx_t file_size;
+	idx_t file_size;
+	optional_ptr<const OversizedLineIndex> index;
+
+public:
+	void ApplyIndex(const OversizedLineIndex &lines, idx_t size) {
+		index = &lines;
+		file_size = size;
+	}
+
+private:
 	//! Whether the file is compressed - the read position then refers to the decompressed data
 	const bool compressed;
 
@@ -191,6 +202,7 @@ public:
 	JSONReader(ClientContext &context, JSONReaderOptions options, OpenFileInfo file);
 
 	void OpenJSONFile();
+	void ReportOversizedLines();
 	void CloseHandle();
 	void Reset();
 
@@ -273,6 +285,9 @@ private:
 
 	//! File handle
 	unique_ptr<JSONFileHandle> file_handle;
+	OversizedLineIndex line_index;
+	optional_idx indexed_size;
+	idx_t original_size = 0;
 
 	//! Whether or not the reader has been initialized
 	bool initialized;

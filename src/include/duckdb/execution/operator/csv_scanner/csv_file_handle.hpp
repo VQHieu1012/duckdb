@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "duckdb/common/oversized_line_index.hpp"
+
 #include "duckdb/common/atomic.hpp"
 #include "duckdb/common/file_system.hpp"
 #include "duckdb/common/mutex.hpp"
@@ -39,7 +41,7 @@ public:
 	idx_t FileSize() const;
 	void ReportOversizedLines(CSVErrorHandler &handler, const CSVReaderOptions &options);
 	bool HasOversizedLines() const {
-		return !oversized.empty();
+		return !index.oversized.empty();
 	}
 
 	//! Whether buffer byte ranges follow deterministically from the file size
@@ -70,14 +72,7 @@ public:
 	}
 
 private:
-	struct OversizedLine {
-		idx_t start;
-		idx_t length;
-		idx_t line;
-		idx_t logical_start;
-	};
-	vector<OversizedLine> oversized;
-	void IndexOversizedLines(ClientContext &context, idx_t limit, char delimiter, char quote);
+	OversizedLineIndex index;
 
 	QueryContext context;
 	unique_ptr<FileHandle> file_handle;

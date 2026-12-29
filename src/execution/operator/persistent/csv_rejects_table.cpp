@@ -1,3 +1,5 @@
+#include "duckdb/common/oversized_line_index.hpp"
+#include "utf8proc_wrapper.hpp"
 #include "duckdb/main/appender.hpp"
 #include "duckdb/catalog/catalog.hpp"
 #include "duckdb/main/client_context.hpp"
@@ -8,6 +10,33 @@
 #include "duckdb/parser/parsed_data/create_type_info.hpp"
 
 namespace duckdb {
+// Report at execution time, never during schema inference. A LIMIT may stop
+// the scan before it reaches the physical location of the oversized record.
+void OversizedLineIndex::ReportJSON(ClientContext &context, FileHandle &handle, const string &path, idx_t limit) const {
+	auto tables = CSVRejectsTable::GetOrCreate(context, "reject_scans", "reject_errors");
+	ReadCSVData data;
+	tables->InitializeTable(context, data);
+	const lock_guard<mutex> guard(tables->write_lock);
+	InternalAppender errors(context, tables->GetErrorsTable(context));
+	InternalAppender scans(context, tables->GetScansTable(context));
+	const idx_t scan_id = context.transaction.GetActiveQuery();
+	const auto file_id = tables->GetFileIndexBase(scan_id, nullptr, 1);
+	for (const auto &row : oversized) {
+		context.InterruptCheck();
+		string sample(MinValue<idx_t>(row.length, data.options.rejects_line_size_limit), '\0');
+		handle.Read(context, &sample[0], sample.size(), row.start);
+		Utf8Proc::MakeValid(sample.data(), sample.size(), '.');
+		auto message = StringUtil::Format("maximum_object_size of %llu bytes exceeded. Actual Size:%llu bytes.",
+		                                  limit, row.length);
+		errors.AppendRow(scan_id, file_id, row.line + 1, row.start + 1, row.start + 1, Value(), Value(),
+		                 string_t("LINE SIZE OVER MAXIMUM"), string_t(sample), string_t(message));
+	}
+	scans.AppendRow(scan_id, file_id, string_t(path), Value(), Value(), Value(), Value(), Value::UINTEGER(0),
+	                Value::BOOLEAN(false), Value(), Value(), Value(), string_t("read_json (newline_delimited)"));
+	errors.Close();
+	scans.Close();
+}
+
 
 TableCatalogEntry &CSVRejectsTable::GetErrorsTable(ClientContext &context) {
 	auto &temp_catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());

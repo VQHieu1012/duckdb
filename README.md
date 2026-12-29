@@ -137,7 +137,19 @@ The reject file contains JSONL entries such as:
 {"line_byte_position":69,"byte_position":74,"error_type":"MISSING COLUMNS","value":"5,Eva","error_message":"Expected Number of Columns: 3 Found: 2"}
 ```
 
-### Recording oversized JSONL records
+### Native JSONL and CSV readers
+
+```sql
+SELECT * FROM read_json_auto('input.jsonl') LIMIT 10;
+SELECT line, line_byte_position, error_type, csv_line, error_message
+FROM reject_errors ORDER BY line;
+```
+
+The native JSON reader indexes oversized records in seekable, uncompressed newline-delimited input (`.jsonl`, `.ndjson`, or explicit `format='newline_delimited'`). It scans the file before schema inference, even with LIMIT. Oversized records are excluded and logged in the session's temporary reject tables with the original line and byte position and up to 10,000 bytes of text. If all records exceed the limit the scan returns zero rows. The default JSON limit is 16 MiB. Ordinary JSON arrays and compressed streams retain the original behavior.
+
+For CSV with a header, specify `header=true, delim=',', quote='"', escape='"', store_rejects=true` to index oversized data records without splitting quoted multiline fields. Leave `skip` unset.
+
+### Recording oversized JSONL records using read_csv
 
 For seekable, uncompressed UTF-8 `.jsonl` files, use the CSV reader with a delimiter absent from the input and disable quoting. Each physical line is one record. Leave `skip` unset.
 
