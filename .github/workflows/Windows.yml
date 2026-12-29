@@ -232,7 +232,7 @@ jobs:
    needs:
     - win-release-64
    if: ${{ github.ref_name == 'main' || github.repository != 'duckdb/duckdb' || inputs.run_all }}
-   runs-on: windows-2025-vs2026
+   runs-on: windows-2022
    env:
      GEN: ninja
      CC: clang-cl
@@ -411,7 +411,7 @@ jobs:
            echo "Nearby DLLs and EXEs:"
            find build/release -maxdepth 3 \( -name '*.dll' -o -name '*.exe' \) | sort || true
            /c/Windows/System32/cmd.exe /c "where libstdc++-6.dll" || true
-           /c/Windows/System32/cmd.exe /c "where libgcc_s_seh-1.dll" || true
+           /c/Windows/System32/cmd.exe /c "where libgcc_s_*-1.dll" || true
            /c/Windows/System32/cmd.exe /c "where libwinpthread-1.dll" || true
 
        - name: Build

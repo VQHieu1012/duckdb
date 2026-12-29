@@ -227,10 +227,16 @@ if (NOT ${EXTENSION_CONFIG_BUILD} AND NOT ${EXTENSION_TESTS_ONLY} AND NOT CLANG_
                 duckdb_local_extension_repo ALL)
         MESSAGE(STATUS "Could not find python3, create extension directory step will be skipped")
     else()
+        # Keep the local search directory aligned with ExtensionHelper::GetVersionDirectoryName.
+        # The extension footer still identifies the exact build.
+        set(LOCAL_REPO_VERSION "v2.0.0")
+        if (EMSCRIPTEN)
+            set(LOCAL_REPO_VERSION "${DUCKDB_NORMALIZED_VERSION}")
+        endif()
         add_custom_target(
                 duckdb_local_extension_repo ALL
                 COMMAND
-                ${Python3_EXECUTABLE} scripts/create_local_extension_repo.py "${DUCKDB_NORMALIZED_VERSION}" "${CMAKE_CURRENT_BINARY_DIR}/duckdb_platform_out" "${CMAKE_CURRENT_BINARY_DIR}" "${LOCAL_EXTENSION_REPO_DIR}" "duckdb_extension${EXTENSION_POSTFIX}"
+                ${Python3_EXECUTABLE} scripts/create_local_extension_repo.py "${LOCAL_REPO_VERSION}" "${CMAKE_CURRENT_BINARY_DIR}/duckdb_platform_out" "${CMAKE_CURRENT_BINARY_DIR}" "${LOCAL_EXTENSION_REPO_DIR}" "duckdb_extension${EXTENSION_POSTFIX}"
                 WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
                 COMMENT Create local extension repository)
         add_dependencies(duckdb_local_extension_repo duckdb_platform)

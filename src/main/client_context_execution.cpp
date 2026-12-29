@@ -155,12 +155,13 @@ void ClientContext::CleanupInternal(ClientContextLock &lock, BaseQueryResult *re
 		return;
 	}
 	if (active_query->executor) {
-		// Read before CancelTasks clears the slot, and while the profiler is still running
+		// Retain the buffer before cancelling, but wait for workers (including profiling
+		// pragmas) to finish before reading the profiler settings.
 		auto buffer = active_query->executor->GetResultBuffer();
+		active_query->executor->CancelTasks();
 		if (buffer) {
 			QueryProfiler::Get(*this).SetStreamingPeakBufferSize(buffer->PeakStreamingBytes());
 		}
-		active_query->executor->CancelTasks();
 	}
 	active_query->progress_bar.reset();
 

@@ -1,0 +1,13 @@
+# name: scripts/custom_regression/cases/profiler_cleanup.test
+# group: [cases]
+
+statement ok
+PRAGMA enable_profiling;
+
+statement ok
+PRAGMA disable_profiling;
+
+query I
+SELECT sum(i) FROM range(1000) t(i);
+----
+499500
