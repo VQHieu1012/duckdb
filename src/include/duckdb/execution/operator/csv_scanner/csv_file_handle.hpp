@@ -77,7 +77,7 @@ private:
 		idx_t logical_start;
 	};
 	vector<OversizedLine> oversized;
-	void IndexOversizedLines(ClientContext &context, idx_t limit);
+	void IndexOversizedLines(ClientContext &context, idx_t limit, char delimiter, char quote);
 
 	QueryContext context;
 	unique_ptr<FileHandle> file_handle;

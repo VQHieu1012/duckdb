@@ -1,0 +1,26 @@
+# name: test/sql/copy/csv/auto/oversized_after_header.test
+# description: Reject oversized CSV rows after the header without splitting quoted fields
+# group: [auto]
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i IN (1, 3) THEN repeat('x', 1024)
+                          WHEN i = 2 THEN 'a,"b"' || chr(10) || 'c'
+                          ELSE 'last' END AS payload FROM range(1, 5) r(i))
+TO '{TEST_DIR}/large.csv' (HEADER true);
+
+query IT
+SELECT id, replace(payload, chr(10), '|') FROM read_csv('{TEST_DIR}/large.csv',
+    auto_detect=true, ignore_errors=true, null_padding=false, parallel=true, strict_mode=true,
+    normalize_names=false, store_rejects=true, rejects_limit=0,
+    auto_type_candidates=['BOOLEAN', 'BIGINT', 'DOUBLE', 'VARCHAR'],
+    delim=',', quote='"', escape='"', header=true, max_line_size=64, buffer_size=256)
+ORDER BY id;
+----
+2	a,"b"|c
+4	last
+
+query IIT
+SELECT line, line_byte_position, error_type FROM reject_errors ORDER BY line;
+----
+2	12	LINE SIZE OVER MAXIMUM
+4	1053	LINE SIZE OVER MAXIMUM

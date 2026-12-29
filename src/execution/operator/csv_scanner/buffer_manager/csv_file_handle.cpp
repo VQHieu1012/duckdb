@@ -17,12 +17,22 @@ CSVFileHandle::CSVFileHandle(ClientContext &context_p, unique_ptr<FileHandle> fi
 	file_size = file_handle->GetFileSize();
 	is_pipe = file_handle->IsPipe();
 	compression_type = file_handle->GetFileCompressionType();
-	if (HasKnownBufferRanges() && StringUtil::CIEndsWith(file.path, ".jsonl") &&
-	    file_size > options.maximum_line_size.GetValue() && !options.dialect_options.skip_rows.IsSetByUser() &&
+	const auto &dialect = options.dialect_options;
+	const auto &state = dialect.state_machine_options;
+	const bool jsonl = StringUtil::CIEndsWith(file.path, ".jsonl");
+	// Only split CSV records before sniffing when the dialect is known. Quoted
+	// fields may contain line endings, including across read block boundaries.
+	const bool csv = StringUtil::CIEndsWith(file.path, ".csv") && options.store_rejects.GetValue() &&
+	                 dialect.header.IsSetByUser() && dialect.header.GetValue() && state.delimiter.IsSetByUser() &&
+	                 state.delimiter.GetValue().size() == 1 && state.quote.IsSetByUser() && state.escape.IsSetByUser() &&
+	                 state.quote.GetValue() == state.escape.GetValue() && !state.comment.GetValue();
+	if (HasKnownBufferRanges() && (jsonl || csv) && file_size > options.maximum_line_size.GetValue() &&
+	    !dialect.skip_rows.IsSetByUser() &&
 	    (options.ignore_errors.GetValue() || options.store_rejects.GetValue() ||
 	     (options.auto_detect && !options.multi_file_reader && !options.ignore_errors.IsSetByUser() &&
 	      !options.store_rejects.IsSetByUser()))) {
-		IndexOversizedLines(context_p, options.maximum_line_size.GetValue());
+		IndexOversizedLines(context_p, options.maximum_line_size.GetValue(), csv ? state.delimiter.GetValue()[0] : 0,
+		                    csv ? state.quote.GetValue() : 0);
 	}
 }
 
@@ -115,21 +125,21 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 	return UnsafeNumericCast<idx_t>(bytes_read);
 }
 
-// JSONL has one physical record per line. Index only rejected ranges so parallel
+// Index only rejected ranges so parallel
 // readers can address a contiguous view without buffering or copying whole rows.
-void CSVFileHandle::IndexOversizedLines(ClientContext &client, idx_t limit) {
+void CSVFileHandle::IndexOversizedLines(ClientContext &client, idx_t limit, char delimiter, char quote) {
 	vector<char> block(MinValue<idx_t>(file_size, 1024 * 1024));
 	idx_t start = 0, line = 0, removed = 0;
 	auto finish = [&](idx_t end) {
 		auto length = end - start;
-		if (length > limit) {
+		if (length > limit && (!delimiter || start != 0)) {
 			oversized.push_back({start, length, line, start - removed});
 			removed += length;
 		}
 		start = end;
 		line++;
 	};
-	bool cr = false;
+	bool cr = false, quoted = false, field_start = true, pending_quote = false;
 	for (idx_t base = 0; base < file_size;) {
 		client.InterruptCheck();
 		auto count = MinValue<idx_t>(block.size(), file_size - base);
@@ -137,6 +147,27 @@ void CSVFileHandle::IndexOversizedLines(ClientContext &client, idx_t limit) {
 		for (idx_t i = 0; i < count; i++) {
 			if (cr && block[i] != '\n') {
 				finish(base + i);
+			}
+			const auto ch = block[i];
+			cr = false;
+			if (quote) {
+				if (pending_quote) {
+					pending_quote = false;
+					if (ch == quote) {
+						continue; // doubled quote inside a quoted field
+					}
+					quoted = false;
+				}
+				if (quoted) {
+					pending_quote = ch == quote;
+					continue;
+				}
+				if (field_start && ch == quote) {
+					quoted = true;
+					field_start = false;
+					continue;
+				}
+				field_start = ch == delimiter || ch == '\r' || ch == '\n';
 			}
 			cr = block[i] == '\r';
 			if (block[i] == '\n') {
