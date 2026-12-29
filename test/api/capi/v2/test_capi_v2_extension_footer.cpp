@@ -27,6 +27,13 @@ TEST_CASE("V2: an extension loads only when pinned to this DuckDB version", "[ca
 	auto pinned = FooterFor(ExtensionABIType::C_STRUCT_UNSTABLE, ExtensionHelper::GetVersionDirectoryName());
 	REQUIRE(pinned.GetInvalidMetadataError() == "");
 
+	for (auto abi : {ExtensionABIType::CPP, ExtensionABIType::C_STRUCT_UNSTABLE}) {
+		auto local = FooterFor(abi, Extension::DefaultVersion());
+		REQUIRE(local.GetInvalidMetadataError().empty());
+		auto unrelated = FooterFor(abi, "different-source-id");
+		REQUIRE(!unrelated.GetInvalidMetadataError().empty());
+	}
+
 	auto other_build = FooterFor(ExtensionABIType::C_STRUCT_UNSTABLE, "v0.0.0-not-this-build");
 	REQUIRE(StringUtil::Contains(other_build.GetInvalidMetadataError(), "built specifically for DuckDB version"));
 

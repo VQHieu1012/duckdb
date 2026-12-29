@@ -12,6 +12,15 @@ inputs:
 runs:
   using: "composite"
   steps:
+     - name: Ensure unzip is available to Git Bash
+       if: runner.os == 'Windows'
+       shell: pwsh
+       run: |
+         if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+           choco install unzip --yes --no-progress
+           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+         }
+         unzip -v
      - name: Setup Ccache
        if: ${{ github.workflow != 'NightlyTests' }}
        uses: hendrikmuhs/ccache-action@v1.2.22

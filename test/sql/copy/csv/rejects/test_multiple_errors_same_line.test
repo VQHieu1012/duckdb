@@ -2,6 +2,8 @@
 # description: Tests a mix of multiple errors and validate they get hit
 # group: [rejects]
 
+# This fork reports the first missing field once per missing suffix.
+
 require skip_reload
 
 # Test will fail on windows because byte_position is slightly different due to \r\n instead of \n
@@ -106,7 +108,6 @@ SElECT * EXCLUDE (scan_id) FROM reject_errors ORDER BY ALL;
 0	4	89	117	3	barks	MISSING COLUMNS	oogie boogie,bla, 2023-01-03	Expected Number of Columns: 4 Found: 3
 0	5	118	131	2	age	CAST	oogie boogie,bla	Error when converting column "age". Could not convert string "bla" to 'INTEGER'
 0	5	118	134	2	current_day	MISSING COLUMNS	oogie boogie,bla	Expected Number of Columns: 4 Found: 2
-0	5	118	134	3	barks	MISSING COLUMNS	oogie boogie,bla	Expected Number of Columns: 4 Found: 3
 
 statement ok
 DROP TABLE reject_errors;

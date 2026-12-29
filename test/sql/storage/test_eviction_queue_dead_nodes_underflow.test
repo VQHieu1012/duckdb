@@ -4,6 +4,10 @@
 
 require no_alternative_verify
 
+# Keep per-thread hash table allocations stable on high-core-count runners.
+statement ok
+SET threads=2;
+
 statement ok
 PRAGMA memory_limit='100MB'
 

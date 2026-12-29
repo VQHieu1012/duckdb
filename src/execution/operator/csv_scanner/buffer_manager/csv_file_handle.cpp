@@ -24,15 +24,16 @@ CSVFileHandle::CSVFileHandle(ClientContext &context_p, unique_ptr<FileHandle> fi
 	// fields may contain line endings, including across read block boundaries.
 	const bool csv = StringUtil::CIEndsWith(file.path, ".csv") && options.store_rejects.GetValue() &&
 	                 dialect.header.IsSetByUser() && dialect.header.GetValue() && state.delimiter.IsSetByUser() &&
-	                 state.delimiter.GetValue().size() == 1 && state.quote.IsSetByUser() && state.escape.IsSetByUser() &&
-	                 state.quote.GetValue() == state.escape.GetValue() && !state.comment.GetValue();
+	                 state.delimiter.GetValue().size() == 1 && state.quote.IsSetByUser() &&
+	                 state.escape.IsSetByUser() && state.quote.GetValue() == state.escape.GetValue() &&
+	                 !state.comment.GetValue();
 	if (HasKnownBufferRanges() && (jsonl || csv) && file_size > options.maximum_line_size.GetValue() &&
 	    !dialect.skip_rows.IsSetByUser() &&
 	    (options.ignore_errors.GetValue() || options.store_rejects.GetValue() ||
 	     (options.auto_detect && !options.multi_file_reader && !options.ignore_errors.IsSetByUser() &&
 	      !options.store_rejects.IsSetByUser()))) {
 		file_size = index.Build(*file_handle, context_p, file_size, options.maximum_line_size.GetValue(),
-		                        csv ? state.delimiter.GetValue()[0] : 0, csv ? state.quote.GetValue() : 0);
+		                        csv ? state.delimiter.GetValue()[0] : '\0', csv ? state.quote.GetValue() : '\0');
 	}
 }
 

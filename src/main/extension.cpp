@@ -56,7 +56,9 @@ string ParsedExtensionMetaData::GetInvalidMetadataError() {
 	if (abi_type == ExtensionABIType::CPP || abi_type == ExtensionABIType::C_STRUCT_UNSTABLE) {
 		const string engine_version = string(ExtensionHelper::GetVersionDirectoryName());
 
-		if (engine_version != duckdb_version) {
+		// Local development extensions embed the build ID, while distributed extensions
+		// use the pinned release directory. Keep exact matching for both identifiers.
+		if (engine_version != duckdb_version && duckdb_version != Extension::DefaultVersion()) {
 			result += StringUtil::Format("The file was built specifically for DuckDB version '%s' and can only be "
 			                             "loaded with that version of DuckDB. (this version of DuckDB is '%s')",
 			                             PrettyPrintString(duckdb_version), engine_version);
