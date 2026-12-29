@@ -1,3 +1,6 @@
+# name: scripts/custom_regression/cases/jsonl_mixed_sizes.test
+# group: [cases]
+
 # Oversized records before, between and after valid rows. A short preview must not alter offsets.
 statement ok
 COPY (SELECT i AS id, CASE WHEN i%2=1 THEN repeat('x',17000000) ELSE 'valid' END AS payload

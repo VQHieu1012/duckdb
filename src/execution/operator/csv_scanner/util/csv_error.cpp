@@ -248,10 +248,12 @@ void CSVRejectFileWriter::Close() {
 string CSVErrorTypeToEnum(CSVErrorType type);
 
 void CSVRejectFileWriter::Append(const CSVError &error) {
-	Append(error.row_byte_position, error.byte_position, CSVErrorTypeToEnum(error.type), error.csv_row, error.error_message);
+	Append(error.row_byte_position, error.byte_position, CSVErrorTypeToEnum(error.type), error.csv_row,
+	       error.error_message);
 }
 
-void CSVRejectFileWriter::Append(idx_t start, optional_idx position, const string &type, const string &value, const string &message) {
+void CSVRejectFileWriter::Append(idx_t start, optional_idx position, const string &type, const string &value,
+                                 const string &message) {
 	if (closed) {
 		throw InternalException("CSV reject writer is already closed");
 	}
@@ -309,7 +311,8 @@ string CSVErrorTypeToEnum(CSVErrorType type) {
 	}
 }
 
-string CSVRejectFileWriter::Serialize(idx_t start, optional_idx position, const string &type, const string &value, const string &message) {
+string CSVRejectFileWriter::Serialize(idx_t start, optional_idx position, const string &type, const string &value,
+                                      const string &message) {
 	string result;
 
 	result += "{\"line_byte_position\":";

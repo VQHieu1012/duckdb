@@ -1,3 +1,6 @@
+# name: scripts/custom_regression/cases/csv_diagnostics.test
+# group: [cases]
+
 # A missing suffix generates one diagnostic even when three fields are missing.
 statement ok
 COPY (SELECT encode('id,a,b,c'||chr(10)||'1'||chr(10)||'2,2,2,2')) TO 'missing.csv' (FORMAT BLOB);

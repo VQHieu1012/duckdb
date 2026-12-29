@@ -1,3 +1,6 @@
+# name: scripts/custom_regression/cases/extension_version.test
+# group: [cases]
+
 # Offline lookup must use the upstream version directory, not a custom source hash.
 statement error
 SET autoinstall_known_extensions=false;

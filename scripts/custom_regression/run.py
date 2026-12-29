@@ -1,4 +1,5 @@
 """Run the complete custom regression suite against one or both artifacts."""
+
 import argparse
 import json
 import os
@@ -27,8 +28,10 @@ def invoke(cmd, cwd, sql, log, timeout, expected_error=None):
     if expected_error is None:
         check(result.returncode == 0, f'query failed, see {log}.log')
     else:
-        check(result.returncode > 0 and expected_error in result.stderr.decode(errors='replace'),
-              f'expected error {expected_error!r}, see {log}.log')
+        check(
+            result.returncode > 0 and expected_error in result.stderr.decode(errors='replace'),
+            f'expected error {expected_error!r}, see {log}.log',
+        )
 
 
 def sql_case(path, folder, cmd, data):
@@ -52,7 +55,9 @@ def sql_case(path, folder, cmd, data):
         elif re.fullmatch('query [IRT]+', kind) and sep:
             check(not failures, 'negative cases must come last')
             output = f'query-{len(outputs)+1}.tsv'
-            statements.append(f"""COPY ({sql[:-1]}) TO '{output}' (FORMAT CSV, HEADER false, DELIMITER '\\t', QUOTE '');""")
+            statements.append(
+                f"""COPY ({sql[:-1]}) TO '{output}' (FORMAT CSV, HEADER false, DELIMITER '\\t', QUOTE '');"""
+            )
             outputs.append((output, expected.splitlines()))
         else:
             raise ValueError(f'unsupported test directive {kind!r}')
@@ -75,8 +80,10 @@ def csv_cases(folder, engine, executable, profile):
     (folder / 'csv.log').write_bytes(proc.stdout + proc.stderr)
     summary = re.search(rb'^(\d+)/(\d+) passed$', proc.stdout, re.M)
     count = 20 if profile else 15
-    check(proc.returncode == 0 and summary and tuple(map(int, summary.groups())) == (count, count),
-          'CSV regression failed, see csv.log')
+    check(
+        proc.returncode == 0 and summary and tuple(map(int, summary.groups())) == (count, count),
+        'CSV regression failed, see csv.log',
+    )
     return count
 
 
@@ -113,12 +120,20 @@ def main():
     for engine, executable in [('cli', args.cli), ('python', args.python)]:
         if not executable:
             continue
-        cmd = ([executable, '-no-agent', '-bail', '-list'] if engine == 'cli' else
-               [executable, '-c', 'import duckdb,sys; duckdb.connect().execute(sys.stdin.read())'])
+        cmd = (
+            [executable, '-no-agent', '-bail', '-list']
+            if engine == 'cli'
+            else [executable, '-c', 'import duckdb,sys; duckdb.connect().execute(sys.stdin.read())']
+        )
         dest = root / engine
         dest.mkdir()
-        invoke(cmd, dest, "COPY (SELECT library_version,source_id FROM pragma_version()) TO 'version.csv' (HEADER false);",
-               'version', 60)
+        invoke(
+            cmd,
+            dest,
+            "COPY (SELECT library_version,source_id FROM pragma_version()) TO 'version.csv' (HEADER false);",
+            'version',
+            60,
+        )
         versions[engine] = (dest / 'version.csv').read_text().strip()
         print(engine, versions[engine], flush=True)
         for path in [CSV] + tests:
@@ -127,8 +142,9 @@ def main():
             started = time.monotonic()
             row = dict(engine=engine, case=path.stem, passed=False)
             try:
-                row['checks'] = (csv_cases(case, engine, executable, profile) if path == CSV else
-                                 sql_case(path, case, cmd, data))
+                row['checks'] = (
+                    csv_cases(case, engine, executable, profile) if path == CSV else sql_case(path, case, cmd, data)
+                )
                 row['passed'] = True
             except Exception as exc:
                 row['error'] = str(exc)

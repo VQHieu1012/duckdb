@@ -1,3 +1,6 @@
+# name: scripts/custom_regression/private/large_csv.test
+# group: [private]
+
 # Original big_data.csv with oversized rows immediately after header and in the middle.
 statement ok
 SET threads=4;

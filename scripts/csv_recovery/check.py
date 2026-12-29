@@ -1,4 +1,5 @@
 """CSV artifact regression tests. Only the Python standard library is needed for CLI tests."""
+
 import argparse
 from collections import Counter
 import hashlib
@@ -40,11 +41,18 @@ def run(name, source, options, expected, rejected, types=None, limit=0, preview=
         buffer_size = 8388608 if digest else 128
         sink = f", rejects_path='errors.jsonl', rejects_buffer_size={buffer_size}" if mode == 'file' else ''
         csv_dialect = """delim=',', quote='"', escape='"',""" if dialect else ''
-        export = "" if mode == 'file' else """
+        export = (
+            ""
+            if mode == 'file'
+            else """
 COPY (SELECT line_byte_position, byte_position, error_type, csv_line AS value
       FROM reject_errors) TO 'errors.jsonl' (FORMAT JSON);"""
-        stats = ("coalesce(string_agg(id::VARCHAR, ',' ORDER BY id::BIGINT), 'empty')"
-                 if isinstance(expected, str) else "count(*)::VARCHAR || ',' || count(DISTINCT id)::VARCHAR")
+        )
+        stats = (
+            "coalesce(string_agg(id::VARCHAR, ',' ORDER BY id::BIGINT), 'empty')"
+            if isinstance(expected, str)
+            else "count(*)::VARCHAR || ',' || count(DISTINCT id)::VARCHAR"
+        )
         if digest:
             stats += " || ',' || sha256(string_agg(id::VARCHAR, ',' ORDER BY id::BIGINT))"
         sql = f"""CREATE TEMP TABLE good AS SELECT * FROM read_csv({literal(source)},
@@ -70,7 +78,9 @@ SELECT {stats} AS result FROM good;
             require(len(errors) == limit, 'rejects_limit was not respected')
         if preview:
             require(all(len(e['value'].encode()) <= preview for e in errors), 'Preview too large')
-        results.append(Counter((e['line_byte_position'], e['byte_position'], e['error_type'], e['value']) for e in errors))
+        results.append(
+            Counter((e['line_byte_position'], e['byte_position'], e['error_type'], e['value']) for e in errors)
+        )
     require(results[0] == results[1], 'File and table error details differ')
     print('PASS', name, 'accepted', got, 'rejected positions', rejected, 'details', dict(counts))
 
@@ -85,8 +95,10 @@ def synthetic(name, data, expected, rejected, *, options='', **kwargs):
 def profile(strict, schema, parallel, dialect=True):
     path = Path(args.profile).resolve()
     data = path.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == 'e8b1e29a9d77c0af6863ab7dadf5a634f4bf38b661cca9cdba0d2c156dfd7580',
-            'The input differs from the reference graphic_profile.csv')
+    require(
+        hashlib.sha256(data).hexdigest() == 'e8b1e29a9d77c0af6863ab7dadf5a634f4bf38b661cca9cdba0d2c156dfd7580',
+        'The input differs from the reference graphic_profile.csv',
+    )
     if schema:
         columns = ','.join(literal(s) + ":'VARCHAR'" for s in data.splitlines()[0].decode('utf-8-sig').split(','))
         opts = "auto_detect=false, columns={" + columns + r"}, new_line='\r\n'"
@@ -96,8 +108,11 @@ def profile(strict, schema, parallel, dialect=True):
     opts += ", auto_type_candidates=['BOOLEAN','BIGINT','DOUBLE','VARCHAR']"
     # Independent oracle for this pinned fixture. Row 4789 and the binary tail
     # are corrupt. Strict parsing also rejects row 4719 (18 fields for 11 columns).
-    ids = sorted(int(row.split(b',', 1)[0]) for n, row in enumerate(data.split(b'\r\n')[1:-1], 2)
-                 if n != 4789 and (n != 4719 or not strict))
+    ids = sorted(
+        int(row.split(b',', 1)[0])
+        for n, row in enumerate(data.split(b'\r\n')[1:-1], 2)
+        if n != 4789 and (n != 4719 or not strict)
+    )
     digest = hashlib.sha256(','.join(map(str, ids)).encode()).hexdigest()
     expected = (len(ids), len(set(ids)))
     types = {'MISSING COLUMNS': 31, 'INVALID ENCODING': 40 if schema else 10}
@@ -105,8 +120,16 @@ def profile(strict, schema, parallel, dialect=True):
         types['CAST'] = 31
     if strict:
         types.update({'TOO MANY COLUMNS': 7, 'INVALID STATE': 29})
-    run(f'profile-strict-{strict}-schema-{schema}-parallel-{parallel}-dialect-{dialect}', path, opts, expected,
-        32 if strict else 31, types=types, digest=digest, dialect=dialect)
+    run(
+        f'profile-strict-{strict}-schema-{schema}-parallel-{parallel}-dialect-{dialect}',
+        path,
+        opts,
+        expected,
+        32 if strict else 31,
+        types=types,
+        digest=digest,
+        dialect=dialect,
+    )
 
 
 def cases():
@@ -117,30 +140,52 @@ def cases():
     yield 'quote', lambda: synthetic('quote', ok + b'2,2,"bad"x\r\n' + end, '1,3', 1)
     yield 'multiline', lambda: synthetic('multiline', b'1,1,"a\r\nb"\r\n2,x,bad\r\n' + end, '1,3', 1)
     yield 'invalid_utf8', lambda: synthetic('invalid_utf8', ok + b'2,2,\xff\r\n' + end, '1,3', 1)
-    yield 'multiple', lambda: synthetic('multiple', b'x,y\r\n' + end, '3', 1,
-                                        types={'CAST': 2, 'MISSING COLUMNS': 1})
+    yield 'multiple', lambda: synthetic('multiple', b'x,y\r\n' + end, '3', 1, types={'CAST': 2, 'MISSING COLUMNS': 1})
     yield 'all_bad', lambda: synthetic('all_bad', b'2,x,bad\r\n', 'empty', 1)
     yield 'many', lambda: synthetic('many', b'2,x,bad\r\n' * 3000 + end, '3', 3000, types={'CAST': 3000})
     yield 'limit', lambda: synthetic('limit', b'2,x,bad\r\n' * 10 + end, '3', 3, limit=3, preview=4)
-    yield 'oversize', lambda: synthetic('oversize', ok + b'2,2,' + b'x' * 500 + b'\r\n' + end,
-                                        '1,3', 1, options=',max_line_size=64,buffer_size=256', preview=16,
-                                        types={'LINE SIZE OVER MAXIMUM': 1})
-    yield 'first_middle_last', lambda: synthetic('first_middle_last', b'0,x,bad\r\n' + ok +
-                                                 b'2,2,extra,column\r\n' + end + b'\r\n4,x,bad',
-                                                 '1,3', 3)
+    yield 'oversize', lambda: synthetic(
+        'oversize',
+        ok + b'2,2,' + b'x' * 500 + b'\r\n' + end,
+        '1,3',
+        1,
+        options=',max_line_size=64,buffer_size=256',
+        preview=16,
+        types={'LINE SIZE OVER MAXIMUM': 1},
+    )
+    yield 'first_middle_last', lambda: synthetic(
+        'first_middle_last', b'0,x,bad\r\n' + ok + b'2,2,extra,column\r\n' + end + b'\r\n4,x,bad', '1,3', 3
+    )
     yield 'bare_cr', lambda: synthetic('bare_cr', ok + b'2,2,bad\r' + end, '1,3', 1)
-    yield 'split_crlf', lambda: synthetic('split_crlf', b'1,1,' + b'a' * 51 + b'\r\n' + end,
-                                          '1,3', 0, options=',max_line_size=60,buffer_size=64')
-    yield 'alternating', lambda: synthetic('alternating', (ok + b'2,2,' + b'x' * 300 + b'\r\n') * 1500,
-                                           (1500, 1), 1500, options=',max_line_size=64,buffer_size=256',
-                                           types={'LINE SIZE OVER MAXIMUM': 1500}, preview=16)
-    yield 'only_oversized', lambda: synthetic('only_oversized', b'1,1,' + b'x' * 300,
-                                             'empty', 1, options=',max_line_size=64,buffer_size=256',
-                                             types={'LINE SIZE OVER MAXIMUM': 1}, preview=16)
+    yield 'split_crlf', lambda: synthetic(
+        'split_crlf', b'1,1,' + b'a' * 51 + b'\r\n' + end, '1,3', 0, options=',max_line_size=60,buffer_size=64'
+    )
+    yield 'alternating', lambda: synthetic(
+        'alternating',
+        (ok + b'2,2,' + b'x' * 300 + b'\r\n') * 1500,
+        (1500, 1),
+        1500,
+        options=',max_line_size=64,buffer_size=256',
+        types={'LINE SIZE OVER MAXIMUM': 1500},
+        preview=16,
+    )
+    yield 'only_oversized', lambda: synthetic(
+        'only_oversized',
+        b'1,1,' + b'x' * 300,
+        'empty',
+        1,
+        options=',max_line_size=64,buffer_size=256',
+        types={'LINE SIZE OVER MAXIMUM': 1},
+        preview=16,
+    )
     if args.profile:
         yield 'profile-auto', lambda: profile(True, False, True, False)
-        for strict, schema, parallel in [(True, False, True), (True, True, True), (False, False, True),
-                                          (True, False, False)]:
+        for strict, schema, parallel in [
+            (True, False, True),
+            (True, True, True),
+            (False, False, True),
+            (True, False, False),
+        ]:
             yield 'profile', lambda: profile(strict, schema, parallel)
 
 

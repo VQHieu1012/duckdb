@@ -1,3 +1,6 @@
+# name: scripts/custom_regression/private/large_jsonl.test
+# group: [private]
+
 # Original four GiB input with three one GiB lines.
 statement ok
 SET memory_limit='1GB';

@@ -136,7 +136,8 @@ private:
 	bool closed = false;
 
 	static string EscapeJSON(const string &value);
-	static string Serialize(idx_t start, optional_idx position, const string &type, const string &value, const string &message);
+	static string Serialize(idx_t start, optional_idx position, const string &type, const string &value,
+	                        const string &message);
 	void Write(string &data);
 };
 

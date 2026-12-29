@@ -1,4 +1,5 @@
 """Protect the accumulated regression cases against a pre-change Git ref."""
+
 from pathlib import Path
 import subprocess
 import sys
