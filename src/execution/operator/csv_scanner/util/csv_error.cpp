@@ -247,7 +247,13 @@ void CSVRejectFileWriter::Close() {
 	closed = true;
 }
 
+string CSVErrorTypeToEnum(CSVErrorType type);
+
 void CSVRejectFileWriter::Append(const CSVError &error) {
+	Append(error.row_byte_position, error.byte_position, CSVErrorTypeToEnum(error.type), error.csv_row, error.error_message);
+}
+
+void CSVRejectFileWriter::Append(idx_t start, optional_idx position, const string &type, const string &value, const string &message) {
 	if (closed) {
 		throw InternalException("CSV reject writer is already closed");
 	}
@@ -256,7 +262,7 @@ void CSVRejectFileWriter::Append(const CSVError &error) {
 		return;
 	}
 
-	auto record = Serialize(error);
+	auto record = Serialize(start, position, type, value, message);
 
 	if (record.size() > buffer_size) {
 		Flush();
@@ -305,28 +311,28 @@ string CSVErrorTypeToEnum(CSVErrorType type) {
 	}
 }
 
-string CSVRejectFileWriter::Serialize(const CSVError &error) {
+string CSVRejectFileWriter::Serialize(idx_t start, optional_idx position, const string &type, const string &value, const string &message) {
 	string result;
 
 	result += "{\"line_byte_position\":";
-	result += std::to_string(error.row_byte_position + 1);
+	result += std::to_string(start + 1);
 
 	result += ",\"byte_position\":";
 
-	if (error.byte_position.IsValid()) {
-		result += std::to_string(error.byte_position.GetIndex() + 1);
+	if (position.IsValid()) {
+		result += std::to_string(position.GetIndex() + 1);
 	} else {
 		result += "null";
 	}
 
 	result += ",\"error_type\":\"";
-	result += EscapeJSON(CSVErrorTypeToEnum(error.type));
+	result += EscapeJSON(type);
 
 	result += "\",\"value\":\"";
-	result += EscapeJSON(error.csv_row);
+	result += EscapeJSON(value);
 
 	result += "\",\"error_message\":\"";
-	result += EscapeJSON(error.error_message);
+	result += EscapeJSON(message);
 
 	result += "\"}\n";
 

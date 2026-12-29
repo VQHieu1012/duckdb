@@ -1,3 +1,5 @@
+#include "duckdb/common/json_reject_sink.hpp"
+#include "duckdb/execution/operator/csv_scanner/csv_error.hpp"
 #include "duckdb/common/oversized_line_index.hpp"
 #include "utf8proc_wrapper.hpp"
 #include "duckdb/main/appender.hpp"
@@ -10,6 +12,66 @@
 #include "duckdb/parser/parsed_data/create_type_info.hpp"
 
 namespace duckdb {
+
+class JSONRejectSinkImpl final : public JSONRejectSink {
+public:
+	JSONRejectSinkImpl(ClientContext &context, const string &input, const string &path, idx_t limit_p, idx_t buffer_size,
+	                   idx_t preview_size_p)
+	    : limit(limit_p), preview_size(preview_size_p) {
+		if (!path.empty()) {
+			writer = make_uniq<CSVRejectFileWriter>(context, path, buffer_size, limit);
+			return;
+		}
+		auto tables = CSVRejectsTable::GetOrCreate(context, "reject_scans", "reject_errors");
+		ReadCSVData data;
+		tables->InitializeTable(context, data);
+		const lock_guard<mutex> guard(tables->write_lock);
+		scan_id = context.transaction.GetActiveQuery();
+		file_id = tables->GetFileIndexBase(scan_id, nullptr, 1);
+		errors = make_uniq<InternalAppender>(context, tables->GetErrorsTable(context));
+		InternalAppender scans(context, tables->GetScansTable(context));
+		scans.AppendRow(scan_id, file_id, string_t(input), Value(), Value(), Value(), Value(), Value::UINTEGER(0),
+		                Value::BOOLEAN(false), Value(), Value(), Value(), string_t("read_json (newline_delimited)"));
+		scans.Close();
+	}
+
+	void Append(idx_t line, idx_t start, idx_t position, const string &type, const string &message, const char *data,
+	            idx_t size) override {
+		if (limit && written >= limit) {
+			return;
+		}
+		string sample(data, preview_size ? MinValue(size, preview_size) : size);
+		if (!sample.empty()) {
+			Utf8Proc::MakeValid(sample.data(), sample.size(), '.');
+		}
+		if (writer) {
+			writer->Append(start, position, type, sample, message);
+		} else {
+			errors->AppendRow(scan_id, file_id, line, start + 1, position + 1, Value(), Value(), string_t(type),
+			                  string_t(sample), string_t(message));
+		}
+		written++;
+	}
+
+	void Flush() override {
+		if (writer) {
+			writer->Flush();
+		} else {
+			errors->Flush();
+		}
+	}
+
+private:
+	unique_ptr<CSVRejectFileWriter> writer;
+	unique_ptr<InternalAppender> errors;
+	idx_t scan_id = 0, file_id = 0, written = 0;
+	const idx_t limit, preview_size;
+};
+
+unique_ptr<JSONRejectSink> JSONRejectSink::Open(ClientContext &context, const string &input, const string &path,
+                                               idx_t limit, idx_t buffer_size, idx_t preview_size) {
+	return make_uniq<JSONRejectSinkImpl>(context, input, path, limit, buffer_size, preview_size);
+}
 // Report at execution time, never during schema inference. A LIMIT may stop
 // the scan before it reaches the physical location of the oversized record.
 void OversizedLineIndex::ReportJSON(ClientContext &context, FileHandle &handle, const string &path, idx_t limit) const {
@@ -118,7 +180,7 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 
 	// Create CSV_ERROR_TYPE ENUM
 	string enum_name = "CSV_ERROR_TYPE";
-	constexpr uint8_t number_of_accepted_errors = 7;
+	constexpr uint8_t number_of_accepted_errors = 11;
 	Vector order_errors(LogicalType::VARCHAR, number_of_accepted_errors);
 	order_errors.SetValue(0, "CAST");
 	order_errors.SetValue(1, "MISSING COLUMNS");
@@ -127,6 +189,10 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 	order_errors.SetValue(4, "LINE SIZE OVER MAXIMUM");
 	order_errors.SetValue(5, "INVALID ENCODING");
 	order_errors.SetValue(6, "INVALID STATE");
+	order_errors.SetValue(7, "INVALID_JSON");
+	order_errors.SetValue(8, "MAXIMUM_OBJECT_SIZE");
+	order_errors.SetValue(9, "CAST_ERROR");
+	order_errors.SetValue(10, "INVALID_ENCODING");
 
 	LogicalType enum_type = LogicalType::ENUM(enum_name, order_errors, number_of_accepted_errors);
 	auto type_info = make_uniq<CreateTypeInfo>(enum_name, enum_type);

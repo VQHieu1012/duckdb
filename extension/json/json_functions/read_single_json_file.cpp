@@ -4,6 +4,7 @@
 #include "json_functions.hpp"
 #include "json_scan.hpp"
 #include "json_structure.hpp"
+#include "json_reject_scan.hpp"
 
 namespace duckdb {
 
@@ -101,6 +102,30 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 	if (input.inputs[0].IsNull()) {
 		throw BinderException("read_single_json_file requires a non-NULL file name");
 	}
+	if (!options.store_rejects) {
+		for (auto &kv : input.named_parameters) {
+			if (kv.first == "rejects_path" || kv.first == "rejects_buffer_size" || kv.first == "rejects_limit" ||
+			    kv.first == "rejects_line_size_limit") {
+				throw BinderException("%s requires store_rejects=true", kv.first);
+			}
+		}
+	} else {
+		if (input.named_parameters.find("ignore_errors") != input.named_parameters.end() && !options.ignore_errors) {
+			throw BinderException("store_rejects requires ignore_errors=true");
+		}
+		options.ignore_errors = true;
+		auto path = TableFunctionFileBindInput::GetFile(input).path;
+		if (options.format == JSONFormat::AUTO_DETECT &&
+		    (StringUtil::CIEndsWith(path, ".jsonl") || StringUtil::CIEndsWith(path, ".ndjson"))) {
+			options.format = JSONFormat::NEWLINE_DELIMITED;
+		}
+		if (options.format != JSONFormat::NEWLINE_DELIMITED || options.geojson.value_or(false)) {
+			throw BinderException("store_rejects requires newline_delimited JSON");
+		}
+		if (!options.rejects_path.empty() && file_input.multi_file_scan) {
+			throw BinderException("Use one JSONL input per rejects_path");
+		}
+	}
 	if (file_input.expected_bind_data && file_input.HasExpectedSchema()) {
 		// the schema of the scan was already determined - read this file exactly the way it was determined, so that
 		// every file of the scan produces the same columns from the same JSON keys
@@ -136,6 +161,9 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 	vector<shared_ptr<JSONReader>> sampled_readers;
 	JSONScan::BindSchema(context, *result, file_list, sampled_readers, return_types, names);
 	JSONScan::FinalizeBind(*result, names);
+	if (options.store_rejects) {
+		options.sql_type_list = return_types;
+	}
 	if (!sampled_readers.empty() && sampled_readers[0]) {
 		// keep the reader that detected the schema around - the scan continues with it
 		result->SetBindReader(std::move(sampled_readers[0]));
@@ -147,8 +175,14 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(ClientC
                                                                          TableFunctionInitInput &input) {
 	auto &json_data = input.bind_data->Cast<ReadSingleJSONFileData>();
 	auto result = make_uniq<ReadSingleJSONFileGlobalState>(context, json_data);
-	result->reader->ReportOversizedLines();
 	auto &gstate = result->state;
+	if (json_data.options.store_rejects) {
+		gstate.enable_parallel_scans = false;
+		auto scan = make_shared_ptr<JSONRejectScan>(context, *result->reader, json_data);
+		gstate.read_valid_rows = [scan](JSONReaderScanState &state) { return scan->Read(state); };
+	} else {
+		result->reader->ReportOversizedLines();
+	}
 
 	// perform projection pushdown - the JSON reader extracts columns by name, so we only need the projected names
 	for (idx_t col_idx = 0; col_idx < input.column_indexes.size(); col_idx++) {

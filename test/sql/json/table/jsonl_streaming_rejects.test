@@ -1,0 +1,56 @@
+# name: test/sql/json/table/jsonl_streaming_rejects.test
+# description: JSONL rejects in the shared table or buffered JSONL output
+# group: [table]
+
+require json
+
+statement ok
+COPY (SELECT unnest(['{"id":1}', '{broken}', '{"id":"oops"}','{"id":2}']) AS line)
+TO '{TEST_DIR}/bad.jsonl' (FORMAT CSV, HEADER false, QUOTE '', DELIMITER '\t');
+
+query I
+SELECT count(*) FROM read_json_auto('{TEST_DIR}/bad.jsonl', columns={id:'BIGINT'}, records=true, store_rejects=true);
+----
+2
+
+query IIT
+SELECT line,line_byte_position,error_type FROM reject_errors ORDER BY line;
+----
+2	10	INVALID_JSON
+3	19	CAST_ERROR
+
+query I
+SELECT id FROM read_json_auto('{TEST_DIR}/bad.jsonl', columns={id:'BIGINT'}, records=true, ignore_errors=true,
+store_rejects=true, rejects_path='{TEST_DIR}/log.jsonl', rejects_limit=1, rejects_buffer_size=8, rejects_line_size_limit=4);
+----
+1
+2
+
+query TT
+SELECT error_type,value FROM read_json_auto('{TEST_DIR}/log.jsonl');
+----
+INVALID_JSON	{bro
+
+statement ok
+COPY (SELECT repeat('x', 17000000) AS payload) TO '{TEST_DIR}/only.jsonl' (FORMAT JSON);
+
+query I
+SELECT count(*) FROM read_json_auto('{TEST_DIR}/only.jsonl', store_rejects=true, ignore_errors=true,
+rejects_path='{TEST_DIR}/large_log.jsonl', rejects_limit=0, rejects_buffer_size=8388608, rejects_line_size_limit=10000);
+----
+0
+
+query ITI
+SELECT line_byte_position,error_type,length(value) FROM read_json_auto('{TEST_DIR}/large_log.jsonl');
+----
+1	MAXIMUM_OBJECT_SIZE	10000
+
+statement error
+SELECT * FROM read_json_auto('{TEST_DIR}/bad.jsonl', rejects_limit=1);
+----
+requires store_rejects
+
+statement error
+SELECT * FROM read_json_auto('{TEST_DIR}/bad.jsonl', store_rejects=true, rejects_buffer_size=0);
+----
+Invalid value

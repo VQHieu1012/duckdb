@@ -151,6 +151,20 @@ The native JSON reader indexes oversized records in seekable, uncompressed newli
 
 For CSV with a header, specify `header=true, delim=',', quote='"', escape='"', store_rejects=true` to index oversized data records without splitting quoted multiline fields. Leave `skip` unset.
 
+### Streaming rejects with read_json_auto
+
+```sql
+SELECT * FROM read_json_auto('input.jsonl',
+    ignore_errors = true, store_rejects = true,
+    rejects_path = '/data/errors.jsonl', rejects_limit = 0,
+    rejects_buffer_size = 8388608, rejects_line_size_limit = 10000
+);
+```
+
+Use a new output path for each scan. Omit `rejects_path` to use the temporary `reject_errors` and `reject_scans` tables. The output file uses the CSV reject fields shown above. Byte positions start at 1. The limit counts logged errors (0 means unlimited). The buffer and preview sizes are in bytes. A preview limit of 0 retains the full line and can consume substantial memory.
+
+With `store_rejects` enabled, the reader scans each seekable, uncompressed JSONL file sequentially. Use one input file per output path. For other filename extensions specify `format='newline_delimited'`. The reader skips malformed JSON, invalid UTF-8, oversized objects and failed conversions to the bound schema. Use explicit `columns` to enforce specific types. Only batches read during execution are logged. To capture every error, scan the full input without LIMIT.
+
 ### Recording oversized JSONL records using read_csv
 
 For seekable, uncompressed UTF-8 `.jsonl` files, use the CSV reader with a delimiter absent from the input and disable quoting. Each physical line is one record. Leave `skip` unset.

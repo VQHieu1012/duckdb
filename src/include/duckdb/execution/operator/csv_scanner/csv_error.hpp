@@ -122,6 +122,7 @@ public:
 	CSVRejectFileWriter(ClientContext &context, const string &path, idx_t buffer_size, idx_t rejects_limit);
 
 	void Append(const CSVError &error);
+	void Append(idx_t start, optional_idx position, const string &type, const string &value, const string &message);
 	void Flush();
 	void Close();
 
@@ -135,7 +136,7 @@ private:
 	bool closed = false;
 
 	static string EscapeJSON(const string &value);
-	static string Serialize(const CSVError &error);
+	static string Serialize(idx_t start, optional_idx position, const string &type, const string &value, const string &message);
 	void Write(string &data);
 };
 

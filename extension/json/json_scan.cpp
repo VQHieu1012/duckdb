@@ -139,7 +139,12 @@ void JSONScan::TableFunctionDefaults(TableFunction &table_function) {
 void JSONScan::AddReadJSONParameters(TableFunction &table_function) {
 	// extends the options TableFunctionDefaults declares
 	table_function.GetSignature().ExtendTypedKwargs([](TypedKwargs &options) {
-		options.Add("columns", LogicalType::ANY)
+		options.Add("store_rejects", LogicalType::BOOLEAN)
+		    .Add("rejects_path", LogicalType::VARCHAR)
+		    .Add("rejects_limit", LogicalType::BIGINT)
+		    .Add("rejects_buffer_size", LogicalType::BIGINT)
+		    .Add("rejects_line_size_limit", LogicalType::BIGINT)
+		    .Add("columns", LogicalType::ANY)
 		    .Add("auto_detect", LogicalType::BOOLEAN)
 		    .Add("geojson", LogicalType::BOOLEAN)
 		    .Add("sample_size", LogicalType::BIGINT)
@@ -166,6 +171,32 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
                            JSONReaderOptions &options) {
 	if (value.IsNull()) {
 		throw BinderException("Cannot use NULL as argument to key %s", key);
+	}
+	if (key == "store_rejects") {
+		options.store_rejects = BooleanValue::Get(value);
+		return true;
+	}
+	if (key == "rejects_path") {
+		options.rejects_path = StringValue::Get(value);
+		if (options.rejects_path.empty()) {
+			throw BinderException("rejects_path cannot be empty");
+		}
+		return true;
+	}
+	if (key == "rejects_limit" || key == "rejects_buffer_size" || key == "rejects_line_size_limit") {
+		auto number = BigIntValue::Get(value);
+		if (number < 0 || (key == "rejects_buffer_size" && number == 0)) {
+			throw BinderException("Invalid value for %s: %lld", key, number);
+		}
+		auto size = NumericCast<idx_t>(number);
+		if (key == "rejects_limit") {
+			options.rejects_limit = size;
+		} else if (key == "rejects_buffer_size") {
+			options.rejects_buffer_size = size;
+		} else {
+			options.rejects_line_size_limit = size;
+		}
+		return true;
 	}
 	if (key == "ignore_errors") {
 		options.ignore_errors = BooleanValue::Get(value);
@@ -486,7 +517,7 @@ void ReadJSONFunction(ClientContext &context, JSONReader &json_reader, JSONScanG
 	auto &scan_state = lstate.GetScanState();
 	D_ASSERT(RefersToSameObject(json_reader, *scan_state.current_reader));
 
-	const auto count = lstate.Read();
+	const auto count = gstate.read_valid_rows ? gstate.read_valid_rows(scan_state) : lstate.Read();
 	yyjson_val **values = scan_state.values;
 
 	if (!gstate.names.empty()) {

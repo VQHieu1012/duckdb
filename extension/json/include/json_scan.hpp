@@ -106,6 +106,8 @@ public:
 	//! Whether we enable parallel scans (only if less files than threads)
 	bool enable_parallel_scans;
 
+	// Set only for the ordered, reject-aware JSONL scan.
+	std::function<idx_t(JSONReaderScanState &)> read_valid_rows;
 	bool file_is_assigned = false;
 	bool initialized = false;
 };

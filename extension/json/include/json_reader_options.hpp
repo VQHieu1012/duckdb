@@ -101,6 +101,11 @@ struct JSONReaderOptions {
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 	//! Whether or not we should ignore malformed JSON (default to NULL)
 	bool ignore_errors = false;
+	bool store_rejects = false;
+	string rejects_path;
+	idx_t rejects_limit = 0;
+	idx_t rejects_buffer_size = 8388608;
+	idx_t rejects_line_size_limit = 10000;
 	//! Maximum JSON object size (defaults to 16MB minimum)
 	idx_t maximum_object_size = 16777216;
 	//! Whether we auto-detect a schema
