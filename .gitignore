@@ -365,3 +365,18 @@ generated_extension_loader_package_build.cpp
 
 # clangd tidy/format cache
 .cache
+
+# Local benchmark inputs, reject logs, ad hoc tests and builds at the repo root
+/*.csv
+/*.csv.gz
+/*.jsonl
+/*.ndjson
+/*.parquet
+/*.rejects
+/test_*.sh
+/test_*.py
+/duckdb-capped
+/duckdb-streaming-v*
+/duckdb-linux-*
+/*.whl
+/SHA256SUMS
