@@ -98,6 +98,10 @@ bool ColumnCountResult::UnsetComment(ColumnCountResult &result, idx_t buffer_pos
 }
 
 void ColumnCountResult::InvalidState(ColumnCountResult &result) {
+	// A malformed row alone does not invalidate the entire dialect candidate.
+	if (result.state_machine.options.ignore_errors.GetValue() && CanRecoverDialect(result.state_machine)) {
+		return;
+	}
 	result.result_position = 0;
 	result.error = true;
 }

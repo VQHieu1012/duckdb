@@ -193,6 +193,8 @@ private:
 	//! Whether ignored errors have to be kept, e.g. to fill the rejects table
 	bool store_ignored_errors = true;
 	bool print_line = true;
+	//! Sampling keeps a bounded diagnostic cache. Execution uses the requested reject limit.
+	idx_t cached_error_limit = 1000;
 	//! Set of errors
 	vector<CSVError> errors;
 	unique_ptr<CSVRejectFileWriter> reject_writer;

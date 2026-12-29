@@ -1,0 +1,58 @@
+# name: test/sql/copy/csv/rejects/strict_recovery.test
+# description: Strict CSV recovery preserves subsequent rows and all reject details
+# group: [rejects]
+
+require json
+
+statement ok
+COPY (SELECT encode('id,a,b'||chr(13)||chr(10)||'1,1,ok'||chr(13)||chr(10)||
+ '2,2,bad'||chr(10)||'3,3,bad'||chr(13)||'4,4,ok'||chr(13)||chr(10)||
+ 'x,y'||chr(13)||chr(10)||'6,6,last')) TO '{TEST_DIR}/strict_bad.csv' (FORMAT BLOB);
+
+statement ok
+CREATE TEMP TABLE accepted AS
+SELECT * FROM read_csv('{TEST_DIR}/strict_bad.csv', auto_detect=false, columns={id:'INT',a:'INT',b:'VARCHAR'},
+ header=true, delim=',', quote='"', escape='"', new_line='\r\n',
+ strict_mode=true, ignore_errors=true, store_rejects=true, rejects_limit=0);
+
+query I
+SELECT id FROM accepted ORDER BY id;
+----
+1
+4
+6
+
+query TI
+SELECT error_type::VARCHAR,count(*) FROM reject_errors GROUP BY 1 ORDER BY 1;
+----
+CAST	2
+INVALID STATE	2
+MISSING COLUMNS	1
+
+statement ok
+CREATE TEMP TABLE streamed AS
+SELECT * FROM read_csv('{TEST_DIR}/strict_bad.csv', auto_detect=false, columns={id:'INT',a:'INT',b:'VARCHAR'},
+ header=true, delim=',', quote='"', escape='"', new_line='\r\n',
+ strict_mode=true, ignore_errors=true, store_rejects=true, rejects_limit=0,
+ rejects_path='{TEST_DIR}/strict_bad.jsonl', rejects_buffer_size=64);
+
+query I
+SELECT id FROM streamed ORDER BY id;
+----
+1
+4
+6
+
+query II
+SELECT count(*),count(DISTINCT line_byte_position) FROM read_json_auto('{TEST_DIR}/strict_bad.jsonl');
+----
+5	3
+
+query I
+SELECT count(*) FROM (
+ SELECT line_byte_position,byte_position,error_type::VARCHAR,csv_line FROM reject_errors
+ EXCEPT ALL
+ SELECT line_byte_position,byte_position,error_type,value FROM read_json_auto('{TEST_DIR}/strict_bad.jsonl')
+);
+----
+0

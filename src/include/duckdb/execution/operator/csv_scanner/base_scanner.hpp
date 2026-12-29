@@ -47,6 +47,14 @@ public:
 	idx_t buffer_idx = 0;
 };
 
+//! During dialect search, keep rejecting incompatible candidates unless the
+//! caller requested strict recovery or fixed the delimiter and quoting rules.
+inline bool CanRecoverDialect(const CSVStateMachine &machine) {
+	const auto &dialect = machine.options.dialect_options.state_machine_options;
+	return (dialect.strict_mode.IsSetByUser() && dialect.strict_mode.GetValue()) ||
+	       (dialect.delimiter.IsSetByUser() && dialect.quote.IsSetByUser() && dialect.escape.IsSetByUser());
+}
+
 class ScannerResult {
 public:
 	ScannerResult(CSVStates &states, CSVStateMachine &state_machine, idx_t result_size);
@@ -207,12 +215,49 @@ protected:
 	//! Skips the content bytes of the current buffer, mutable because the line finder is const
 	mutable CSVByteSkipper skipper;
 
+	bool FollowedByLF(const CSVBufferHandle &buffer, idx_t pos) const {
+		if (pos + 1 < buffer.actual_size) {
+			return buffer.Ptr()[pos + 1] == '\n';
+		}
+		if (buffer.is_last_buffer) {
+			return false;
+		}
+		auto next = buffer_manager->GetBuffer(buffer.buffer_idx + 1);
+		return next && next->actual_size && next->Ptr()[0] == '\n';
+	}
+
+	//! Keep strict diagnostics, but finalize the bad row at its separator. Returning
+	//! an empty partial chunk here would signal EOF and lose later records.
+	template <class T>
+	void TransitionWithRecovery(T &result, const CSVBufferHandle &buffer, idx_t pos) {
+		const char byte = buffer.Ptr()[pos];
+		state_machine->Transition(states, byte);
+		if (!states.IsInvalid() && !states.IsCarriageReturn()) {
+			return;
+		}
+		if (!state_machine->options.ignore_errors.GetValue() || (sniffing && !CanRecoverDialect(*state_machine))) {
+			return;
+		}
+		if (states.IsCarriageReturn()) {
+			const auto &dialect = state_machine->state_machine_options;
+			if (!dialect.strict_mode.GetValue() || dialect.new_line.GetValue() != NewLineIdentifier::CARRY_ON ||
+			    FollowedByLF(buffer, pos)) {
+				return;
+			}
+			// A bare CR must not consume the first byte of the following record.
+			states.states[1] = CSVState::INVALID;
+		}
+		T::InvalidState(result);
+		states.states[1] = (byte == '\r' || byte == '\n') ? CSVState::RECORD_SEPARATOR : CSVState::STANDARD;
+	}
+
 	//! Process one chunk
 	template <class T>
 	void Process(T &result) {
 		idx_t to_pos;
 		const bool has_escaped_value = state_machine->dialect_options.state_machine_options.escape != '\0';
 		const bool only_rn_newlines =
+		    !state_machine->options.ignore_errors.GetValue() &&
 		    state_machine->state_machine_options.strict_mode.GetValue() &&
 		    state_machine->state_machine_options.strict_mode.IsSetByUser() &&
 		    state_machine->state_machine_options.new_line.GetValue() == NewLineIdentifier::CARRY_ON &&
@@ -228,7 +273,7 @@ protected:
 		}
 		skipper.SetBuffer(*cur_buffer_handle);
 		while (iterator.pos.buffer_pos < to_pos) {
-			state_machine->Transition(states, buffer_handle_ptr[iterator.pos.buffer_pos]);
+			TransitionWithRecovery(result, *cur_buffer_handle, iterator.pos.buffer_pos);
 			switch (states.states[1]) {
 			case CSVState::INVALID:
 				T::InvalidState(result);

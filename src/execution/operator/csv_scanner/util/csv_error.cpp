@@ -75,9 +75,7 @@ void CSVErrorHandler::Error(const CSVError &csv_error, bool force_error) {
 				return;
 			}
 			// Existing table-based reject handling
-			constexpr idx_t MAX_CACHED_ERRORS = 1000;
-
-			if (errors.size() < MAX_CACHED_ERRORS) {
+			if (!cached_error_limit || errors.size() < cached_error_limit) {
 				errors.push_back(csv_error);
 			}
 		}
@@ -429,6 +427,9 @@ void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {
 void CSVErrorHandler::InitializeRejectWriter(ClientContext &context, const CSVReaderOptions &options) {
 	lock_guard<mutex> parallel_lock(main_mutex);
 
+	if (options.store_rejects.GetValue()) {
+		cached_error_limit = options.rejects_limit;
+	}
 	if (options.rejects_path.empty() || reject_writer) {
 		return;
 	}
